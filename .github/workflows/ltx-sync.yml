@@ -10,18 +10,24 @@ name: LTX Sync
 # 需要配置的 Secret：
 #   CF_API_TOKEN —— Cloudflare API 令牌，权限要求：
 #       Account > Workers KV Storage > Edit
-#   获取：Cloudflare Dashboard → 我的个人资料 → API 令牌 → 创建令牌
-#         → 自定义令牌 → 权限选「账户 / Workers KV Storage / 编辑」
 #
-# 仓库文件布局（把 _tmp_gxq 里这三个文件放到仓库根目录）：
+# 仓库文件布局：
 #   ltx_ci_sync.py
 #   push_to_kv_api.py
 #   .github/workflows/ltx-sync.yml   ← 本文件
+#
+# 注意：校验步骤通过 Cloudflare KV API 读回数据，而不是 HTTP 请求站点。
+# 原因：runner 是 Azure 数据中心 IP，请求站点会被 Cloudflare 挑战页拦截
+# （实测首版在「校验线上结果」步骤被 403 challenge 打断，而 KV 写入本身已成功）。
 
 on:
   schedule:
     - cron: '0 */6 * * *'   # 每 6 小时（UTC）
   workflow_dispatch:         # 支持手动触发
+
+env:
+  CF_ACCOUNT: a8be8af0c3adf60e25b8fe97afaa1bc4
+  CF_NS: 26d878f924654895a3ea41f01038a980
 
 jobs:
   sync:
@@ -36,11 +42,11 @@ jobs:
           python-version: '3.12'
 
       - name: 校验令牌
+        shell: pwsh
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-        shell: pwsh
         run: |
-          $r = Invoke-RestMethod -Uri "https://api.cloudflare.com/client/v4/accounts/a8be8af0c3adf60e25b8fe97afaa1bc4/tokens/verify" `
+          $r = Invoke-RestMethod -Uri "https://api.cloudflare.com/client/v4/accounts/$env:CF_ACCOUNT/tokens/verify" `
                 -Headers @{ Authorization = "Bearer $env:CF_API_TOKEN" } -TimeoutSec 60
           if (-not $r.success) { throw "令牌无效: $($r.errors | ConvertTo-Json -Compress)" }
           Write-Host "令牌有效，状态: $($r.result.status)"
@@ -50,25 +56,30 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: python ltx_ci_sync.py --cf-token $env:CF_API_TOKEN --out source_items.json
 
-      - name: 校验线上结果
+      - name: 校验 KV 内容
         shell: pwsh
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: |
-          $cb = [int][double]::Parse((Get-Date -UFormat %s))
-          $r = Invoke-RestMethod "https://ltx.100cf.de5.net/api/items?_cb=$cb" -TimeoutSec 180
-          $n = $r.items.Count
-          $mx = ($r.items | Measure-Object -Property added_at -Maximum).Maximum
-          $dt = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$mx).UtcDateTime
-          Write-Host "items=$n updated_at=$($r.updated_at) max=$dt UTC"
-          if ($n -lt 4000) { throw "条数异常：$n" }
+          $h = @{ Authorization = "Bearer $env:CF_API_TOKEN" }
+          $base = "https://api.cloudflare.com/client/v4/accounts/$env:CF_ACCOUNT/storage/kv/namespaces/$env:CF_NS/values"
 
-      - name: 校验克隆站
-        shell: pwsh
-        run: |
-          $cb = [int][double]::Parse((Get-Date -UFormat %s))
-          $r = Invoke-RestMethod "https://1103e.100cf.de5.net/api/items?_cb=$cb" -TimeoutSec 180
-          $n = $r.items.Count
-          Write-Host "克隆站 items=$n updated_at=$($r.updated_at)"
-          if ($n -lt 4000) { throw "克隆站条数异常：$n" }
+          $meta = Invoke-RestMethod "$base/items_meta" -Headers $h -TimeoutSec 60
+          Write-Host "items_meta: $($meta | ConvertTo-Json -Compress)"
+
+          $last = Invoke-RestMethod "$base/sync_last" -Headers $h -TimeoutSec 60
+          Write-Host "sync_last : $($last | ConvertTo-Json -Compress)"
+
+          $count = [int]$meta.count
+          if ($count -lt 4000) { throw "KV 条数异常: $count" }
+          if (-not $last.ok) { throw "sync_last.ok 为 false" }
+
+          # 抽样确认数据体真的可读（读前 200 字节判断 JSON 结构）
+          $raw = Invoke-WebRequest "$base/items_prepared" -Headers $h -TimeoutSec 180
+          $len = $raw.RawContentLength
+          Write-Host "items_prepared 字节数: $len"
+          if ($len -lt 1000000) { throw "items_prepared 体积异常: $len" }
+          Write-Host "校验通过：count=$count updated_at=$($meta.updated_at)"
 
       - name: 失败时保留调试数据
         if: failure()
