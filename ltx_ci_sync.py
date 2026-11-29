@@ -1,0 +1,399 @@
+# -*- coding: utf-8 -*-
+"""
+ltx_ci_sync.py —— 纯 CDP 方案：启动真实 Edge/Chrome → 过 Turnstile → 抓源站 → 写 KV
+
+不依赖 playwright（其启动方式会被 Turnstile 识别为自动化）。
+实测：Start-Process 启动的真实 Edge + 全新 profile，约 20-30 秒即可通过验证。
+
+用法:
+  python ltx_ci_sync.py --grab-only                 # 只抓取，输出 source_items.json
+  python ltx_ci_sync.py --cf-token <TOKEN>          # 抓取 + 直接调 Cloudflare API 写 KV
+  python ltx_ci_sync.py --cdp-port 9225             # 抓取 + 用已登录的 dash 浏览器写 KV
+"""
+import argparse, base64, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, io
+import urllib.request, urllib.error
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+
+ACCOUNT = 'a8be8af0c3adf60e25b8fe97afaa1bc4'
+NS = '26d878f924654895a3ea41f01038a980'
+SRC = 'https://ltxlib.dpdns.org/'
+IMG_HOSTS = ['jdbstatic.com', 'javfree.me', 'javstore.net', 'pixhost.to']
+
+# ---------------------------------------------------------------- CDP 客户端
+class CDP:
+    def __init__(self, port, hint):
+        self.port = port
+        self.hint = hint
+        self.sock = None
+        self._connect()
+
+    def _connect(self):
+        data = json.load(urllib.request.urlopen(
+            'http://127.0.0.1:%d/json' % self.port, timeout=10))
+        page = None
+        for t in data:
+            if t.get('type') == 'page' and self.hint in t.get('url', ''):
+                page = t
+                break
+        if not page:
+            raise RuntimeError('找不到目标标签 hint=%s' % self.hint)
+        wsurl = page['webSocketDebuggerUrl']
+        path = wsurl.split(str(self.port), 1)[1]
+
+        s = socket.create_connection(('127.0.0.1', self.port), timeout=30)
+        key = base64.b64encode(os.urandom(16)).decode()
+        req = ('GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\n'
+               'Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
+               'Sec-WebSocket-Version: 13\r\n\r\n') % (path, self.port, key)
+        s.sendall(req.encode())
+        resp = b''
+        while b'\r\n\r\n' not in resp:
+            resp += s.recv(4096)
+        if b'101' not in resp.split(b'\r\n')[0]:
+            raise RuntimeError('WebSocket 握手失败')
+        self.sock = s
+
+    def _send(self, payload, opcode=1):
+        n = len(payload)
+        hdr = bytearray([0x80 | opcode])
+        mask = os.urandom(4)
+        if n < 126:
+            hdr.append(0x80 | n)
+        elif n < 65536:
+            hdr.append(0x80 | 126)
+            hdr.extend(struct.pack('>H', n))
+        else:
+            hdr.append(0x80 | 127)
+            hdr.extend(struct.pack('>Q', n))
+        hdr.extend(mask)
+        self.sock.sendall(bytes(hdr) + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+
+    def _recv_exact(self, n):
+        buf = b''
+        while len(buf) < n:
+            c = self.sock.recv(min(n - len(buf), 1 << 20))
+            if not c:
+                raise EOFError('socket closed')
+            buf += c
+        return buf
+
+    def _recv(self):
+        h = self._recv_exact(2)
+        opcode = h[0] & 0x0f
+        masked = h[1] & 0x80
+        n = h[1] & 0x7f
+        if n == 126:
+            n = struct.unpack('>H', self._recv_exact(2))[0]
+        elif n == 127:
+            n = struct.unpack('>Q', self._recv_exact(8))[0]
+        mask = self._recv_exact(4) if masked else None
+        d = self._recv_exact(n)
+        if mask:
+            d = bytes(b ^ mask[i % 4] for i, b in enumerate(d))
+        return opcode, d
+
+    def eval(self, expr, timeout=300):
+        self.sock.settimeout(timeout + 30)
+        msg = json.dumps({'id': 1, 'method': 'Runtime.evaluate',
+                          'params': {'expression': expr, 'awaitPromise': True,
+                                     'returnByValue': True, 'timeout': timeout * 1000}})
+        self._send(msg.encode('utf-8'))
+        while True:
+            op, d = self._recv()
+            if op == 1:
+                obj = json.loads(d)
+                if obj.get('id') == 1:
+                    res = obj.get('result', {})
+                    if 'exceptionDetails' in res:
+                        raise RuntimeError('JS 异常: %s' %
+                                           res['exceptionDetails'].get('text', '')[:200])
+                    return res.get('result', {}).get('value')
+            elif op == 8:
+                raise RuntimeError('WebSocket 被关闭')
+
+    def close(self):
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------- 浏览器启动
+EDGE_PATHS = [
+    r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+    r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+]
+CHROME_PATHS = [
+    r'C:\Program Files\Google\Chrome\Application\chrome.exe',
+    r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe',
+    '/usr/bin/google-chrome', '/usr/bin/chromium',
+]
+
+
+def find_browser():
+    for p in EDGE_PATHS + CHROME_PATHS:
+        if os.path.exists(p):
+            return p
+    raise RuntimeError('找不到 Edge 或 Chrome')
+
+
+def launch(port, profile_dir):
+    exe = find_browser()
+    args = [exe,
+            '--user-data-dir=%s' % profile_dir,
+            '--remote-debugging-port=%d' % port,
+            '--no-first-run', '--no-default-browser-check',
+            '--disable-blink-features=AutomationControlled',
+            '--window-size=1440,900',
+            SRC]
+    print('    启动 %s' % os.path.basename(exe))
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for i in range(40):
+        time.sleep(1.5)
+        try:
+            urllib.request.urlopen('http://127.0.0.1:%d/json/version' % port, timeout=3).read()
+            print('    CDP 就绪（%.0fs）' % ((i + 1) * 1.5))
+            return proc
+        except Exception:
+            pass
+    raise RuntimeError('CDP 端口 %d 未就绪' % port)
+
+
+# ---------------------------------------------------------------- 抓取逻辑
+SESS_PROBE = """(async()=>{const kp=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
+const raw=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey));
+let s='';for(const n of raw)s+=String.fromCharCode(n);
+const pub=btoa(s).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+const r=await fetch('/api/crypto/session',{method:'POST',credentials:'include',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,publicKey:pub})});
+return String(r.status);})()"""
+
+GRAB = r"""(async()=>{
+  const Ds='ltx-api-response-v1';
+  const enc=new TextEncoder();const ks=e=>enc.encode(e);
+  const b64u=u8=>{let s='';for(const n of u8)s+=String.fromCharCode(n);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+  const unb64u=str=>{const t=atob(str.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-str.length%4)%4));const n=new Uint8Array(t.length);for(let i=0;i<t.length;i++)n[i]=t.charCodeAt(i);return n};
+  const As=(e,t,n,r,i,a)=>ks(JSON.stringify([Ds,e,t,n.toUpperCase(),r,i,a]));
+  const js=e=>ks(`${Ds}:${e}`);
+  const dec=new TextDecoder('utf-8',{fatal:true});
+  async function makeSession(){
+    const kp=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
+    const pub=b64u(new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey)));
+    const sr=await fetch('/api/crypto/session',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,publicKey:pub})});
+    if(sr.status!==200) throw new Error('session '+sr.status);
+    const sj=await sr.json();
+    const impPub=await crypto.subtle.importKey('raw',unb64u(sj.publicKey),{name:'ECDH',namedCurve:'P-256'},false,[]);
+    const bits=await crypto.subtle.deriveBits({name:'ECDH',public:impPub},kp.privateKey,256);
+    const hk=await crypto.subtle.importKey('raw',bits,'HKDF',false,['deriveKey']);
+    const key=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:unb64u(sj.salt),info:js(sj.sid)},hk,{name:'AES-GCM',length:256},false,['decrypt']);
+    return {sid:sj.sid,key,expiresAt:sj.expiresAt};
+  }
+  async function grab(sess,method,path){
+    const rid=b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const headers=new Headers();
+    headers.set('X-LTX-Session',sess.sid);headers.set('X-LTX-Request',rid);
+    const resp=await fetch(path,{credentials:'include',headers});
+    const ct=(resp.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+    if(ct!=='application/vnd.ltx.encrypted+json') throw new Error('ct='+ct+' status='+resp.status);
+    const ej=await resp.json();
+    const aad=As(sess.sid,rid,method,path,resp.status,ej.encoding);
+    let s=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(ej.iv),additionalData:aad},sess.key,unb64u(ej.body));
+    if(ej.encoding==='gzip') s=await new Response(new Blob([s]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    return JSON.parse(dec.decode(s));
+  }
+  let sess=await makeSession();
+  const first=await grab(sess,'GET','/api/items?limit=100&offset=0');
+  const total=first.total||first.catalogTotal||0;
+  const all=[];
+  for(let off=0;off<total;off+=100){
+    let b;
+    if(off===0) b=first;
+    else{ if(Date.now()>sess.expiresAt-5000) sess=await makeSession();
+          b=await grab(sess,'GET','/api/items?limit=100&offset='+off); }
+    for(const it of b.items) all.push(it);
+  }
+  const m=first;
+  return JSON.stringify({items:all,snapshot:m.snapshot,total:total,updated_at:m.updated_at,
+    actors:m.actors,genres:m.genres,avatars:m.avatars,statusCounts:m.statusCounts,
+    actorCounts:m.actorCounts,genreCounts:m.genreCounts,makerCounts:m.makerCounts,
+    typeCounts:m.typeCounts,actorTotals:m.actorTotals,genreTotals:m.genreTotals,
+    subCount:m.subCount,nyaa:m.nyaa,catalogTotal:m.catalogTotal,baseTotal:m.baseTotal,
+    hasPending:m.hasPending,detailsPending:m.detailsPending});
+})()"""
+
+
+def wait_turnstile(cdp, max_wait=240):
+    t0 = time.time()
+    last = None
+    while time.time() - t0 < max_wait:
+        time.sleep(4)
+        try:
+            last = cdp.eval(SESS_PROBE, timeout=40)
+        except Exception as e:
+            last = 'E:%s' % str(e)[:60]
+        if last == '200':
+            print('    Turnstile 通过（%.0fs）' % (time.time() - t0))
+            return True
+    print('    Turnstile 未通过，最后状态=%s' % last)
+    return False
+
+
+# ---------------------------------------------------------------- 格式转换
+def wrap_img(u, w):
+    if not isinstance(u, str) or not u.startswith(('http://', 'https://')):
+        return u
+    from urllib.parse import urlparse, quote
+    h = (urlparse(u).hostname or '').lower()
+    if not any(h == d or h.endswith('.' + d) for d in IMG_HOSTS):
+        return u
+    return '/img?u=' + quote(u, safe='') + ('&w=%d' % w if w else '')
+
+
+def prepare(src):
+    out = []
+    for it in src['items']:
+        lk = it.get('link') or ''
+        out.append({
+            'code': it.get('code', ''),
+            'title': it.get('title', ''),
+            'title_zh': it.get('title_zh', ''),
+            'actors': it.get('actors') or [],
+            'date': it.get('date', ''),
+            'maker': it.get('maker', ''),
+            'cover': wrap_img(it.get('cover', ''), 480),
+            'url': it.get('url', ''),
+            'score': it.get('score', 0),
+            'votes': it.get('votes', 0),
+            'links': [lk] if lk else [],
+            'pending_links': [],
+            'pending': bool(it.get('linkPending')),
+            'shot': wrap_img(it.get('shot', ''), 1200),
+            'missing': bool(it.get('missing')),
+            'waiting': bool(it.get('waiting')),
+            'added_at': it.get('added_at', 0),
+            'director': it.get('director', ''),
+            'genres': it.get('genres') or [],
+            'subtitle': it.get('subtitle', ''),
+        })
+    out.sort(key=lambda x: x.get('added_at', 0), reverse=True)
+    av = {k: wrap_img(v, 96) for k, v in (src.get('avatars') or {}).items()}
+    return {
+        'items': out,
+        'updated_at': src.get('updated_at'),
+        'nyaa': src.get('nyaa') if isinstance(src.get('nyaa'), dict) else {},
+        'avatars': av,
+        'genres': src.get('genres') or {},
+    }
+
+
+# ---------------------------------------------------------------- 写 KV
+def put_kv_api(token, payload):
+    body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    meta = {'count': len(payload['items']), 'total': len(payload['items']),
+            'updated_at': payload['updated_at'],
+            'avatars': len(payload['avatars']), 'genres': len(payload['genres']),
+            'synced_at': int(time.time() * 1000), 'built_at': int(time.time() * 1000),
+            'source': SRC, 'by': 'ci', 'via': 'api'}
+    last = {'at': int(time.time() * 1000), 'ok': True, 'changed': True, 'via': 'api',
+            'count': len(payload['items']), 'total': len(payload['items']),
+            'updated_at': payload['updated_at']}
+    for key, data in (('items_prepared', body),
+                      ('items_meta', json.dumps(meta).encode()),
+                      ('sync_last', json.dumps(last).encode())):
+        url = 'https://api.cloudflare.com/client/v4/accounts/%s/storage/kv/namespaces/%s/values/%s' % (
+            ACCOUNT, NS, key)
+        r = urllib.request.Request(url, data=data, method='PUT')
+        r.add_header('Authorization', 'Bearer ' + token)
+        r.add_header('Content-Type', 'application/json')
+        try:
+            with urllib.request.urlopen(r, timeout=180) as resp:
+                print('    %s -> %d %s' % (key, resp.status, resp.read()[:80].decode('utf-8', 'replace')))
+        except urllib.error.HTTPError as e:
+            raise RuntimeError('PUT %s 失败 %d %s' % (key, e.code, e.read()[:200]))
+
+
+def put_kv_cdp(port, payload):
+    cdp = CDP(port, 'dash.cloudflare.com')
+    body = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    meta = json.dumps({'count': len(payload['items']), 'total': len(payload['items']),
+                       'updated_at': payload['updated_at'],
+                       'avatars': len(payload['avatars']), 'genres': len(payload['genres']),
+                       'synced_at': int(time.time() * 1000),
+                       'built_at': int(time.time() * 1000), 'source': SRC,
+                       'by': 'cdp', 'via': 'cdp'})
+    last = json.dumps({'at': int(time.time() * 1000), 'ok': True, 'changed': True, 'via': 'cdp',
+                       'count': len(payload['items']), 'total': len(payload['items']),
+                       'updated_at': payload['updated_at']})
+    js = """(async()=>{const A='%s',N='%s';
+const put=async(k,v)=>{const r=await fetch(`/api/v4/accounts/${A}/storage/kv/namespaces/${N}/values/${k}`,
+  {method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:v});
+  return r.status;};
+const o={};o.prepared=await put('items_prepared',%s);
+o.meta=await put('items_meta',%s);o.last=await put('sync_last',%s);
+return JSON.stringify(o);})()""" % (ACCOUNT, NS, json.dumps(body), json.dumps(meta), json.dumps(last))
+    res = cdp.eval(js, timeout=300)
+    cdp.close()
+    print('    KV 写入结果: %s' % res)
+
+
+# ---------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--grab-only', action='store_true')
+    ap.add_argument('--cf-token', default=os.environ.get('CF_API_TOKEN'))
+    ap.add_argument('--cdp-port', type=int, default=0)
+    ap.add_argument('--out', default='source_items.json')
+    ap.add_argument('--port', type=int, default=9333)
+    ap.add_argument('--keep-browser', action='store_true')
+    args = ap.parse_args()
+
+    profile = tempfile.mkdtemp(prefix='ltx-ci-')
+    proc = None
+    try:
+        print('[1] 启动浏览器')
+        proc = launch(args.port, profile)
+
+        print('[2] 等待 Turnstile')
+        cdp = CDP(args.port, 'ltxlib.dpdns.org')
+        if not wait_turnstile(cdp):
+            raise SystemExit('Turnstile 未通过，无法抓取')
+
+        print('[3] 抓取源站数据')
+        raw = cdp.eval(GRAB, timeout=600)
+        cdp.close()
+        d = json.loads(raw)
+        print('    items=%d updated_at=%s' % (len(d['items']), d['updated_at']))
+        with open(args.out, 'w', encoding='utf-8', newline='') as f:
+            f.write(raw)
+        print('    已保存 %s（%d 字节）' % (args.out, os.path.getsize(args.out)))
+
+        if args.grab_only:
+            print('完成（仅抓取）')
+            return
+
+        print('[4] 转换格式')
+        payload = prepare(d)
+        print('    %d 条，avatars=%d，genres=%d' % (
+            len(payload['items']), len(payload['avatars']), len(payload['genres'])))
+
+        print('[5] 写入 KV')
+        if args.cf_token:
+            put_kv_api(args.cf_token, payload)
+        elif args.cdp_port:
+            put_kv_cdp(args.cdp_port, payload)
+        else:
+            raise SystemExit('需要 --cf-token 或 --cdp-port 之一才能写入 KV')
+        print('完成。')
+    finally:
+        if proc and not args.keep_browser:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        time.sleep(1)
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    main()
