@@ -1,0 +1,80 @@
+name: LTX Sync
+
+# 把源站 https://ltxlib.dpdns.org/ 的最新数据同步到克隆站 KV（ltx_clone_store）
+#
+# 为什么用 windows-latest 而不是 ubuntu-latest：
+#   本地已实测：Windows 上「subprocess 直接启动真实 Edge + 全新 profile」约 20-40 秒
+#   即可通过源站的 Turnstile 验证；而 playwright 启动的 Chromium/Edge（无论有头无头）
+#   300 秒仍被 403 拒绝。Windows runner 与本地环境最接近，风险最低。
+#
+# 需要配置的 Secret：
+#   CF_API_TOKEN —— Cloudflare API 令牌，权限要求：
+#       Account > Workers KV Storage > Edit
+#   获取：Cloudflare Dashboard → 我的个人资料 → API 令牌 → 创建令牌
+#         → 自定义令牌 → 权限选「账户 / Workers KV Storage / 编辑」
+#
+# 仓库文件布局（把 _tmp_gxq 里这三个文件放到仓库根目录）：
+#   ltx_ci_sync.py
+#   push_to_kv_api.py
+#   .github/workflows/ltx-sync.yml   ← 本文件
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'   # 每 6 小时（UTC）
+  workflow_dispatch:         # 支持手动触发
+
+jobs:
+  sync:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 校验令牌
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        shell: pwsh
+        run: |
+          $r = Invoke-RestMethod -Uri "https://api.cloudflare.com/client/v4/accounts/a8be8af0c3adf60e25b8fe97afaa1bc4/tokens/verify" `
+                -Headers @{ Authorization = "Bearer $env:CF_API_TOKEN" } -TimeoutSec 60
+          if (-not $r.success) { throw "令牌无效: $($r.errors | ConvertTo-Json -Compress)" }
+          Write-Host "令牌有效，状态: $($r.result.status)"
+
+      - name: 抓取源站并写入 KV
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: python ltx_ci_sync.py --cf-token $env:CF_API_TOKEN --out source_items.json
+
+      - name: 校验线上结果
+        shell: pwsh
+        run: |
+          $cb = [int][double]::Parse((Get-Date -UFormat %s))
+          $r = Invoke-RestMethod "https://ltx.100cf.de5.net/api/items?_cb=$cb" -TimeoutSec 180
+          $n = $r.items.Count
+          $mx = ($r.items | Measure-Object -Property added_at -Maximum).Maximum
+          $dt = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$mx).UtcDateTime
+          Write-Host "items=$n updated_at=$($r.updated_at) max=$dt UTC"
+          if ($n -lt 4000) { throw "条数异常：$n" }
+
+      - name: 校验克隆站
+        shell: pwsh
+        run: |
+          $cb = [int][double]::Parse((Get-Date -UFormat %s))
+          $r = Invoke-RestMethod "https://1103e.100cf.de5.net/api/items?_cb=$cb" -TimeoutSec 180
+          $n = $r.items.Count
+          Write-Host "克隆站 items=$n updated_at=$($r.updated_at)"
+          if ($n -lt 4000) { throw "克隆站条数异常：$n" }
+
+      - name: 失败时保留调试数据
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-debug
+          path: source_items.json
+          retention-days: 3
+          if-no-files-found: ignore
