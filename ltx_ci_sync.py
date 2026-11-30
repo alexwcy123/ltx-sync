@@ -177,10 +177,26 @@ GRAB = r"""(async()=>{
   const As=(e,t,n,r,i,a)=>ks(JSON.stringify([Ds,e,t,n.toUpperCase(),r,i,a]));
   const js=e=>ks(`${Ds}:${e}`);
   const dec=new TextDecoder('utf-8',{fatal:true});
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  async function fetchRetry(url,opts,label){
+    const MAX=6;
+    for(let i=0;i<MAX;i++){
+      const resp=await fetch(url,opts);
+      if(resp.status!==429) return resp;
+      let wait;
+      const ra=resp.headers.get('retry-after');
+      if(ra && /^\d+$/.test(ra.trim())) wait=parseInt(ra.trim(),10)*1000;
+      else wait=Math.min(30000,1500*Math.pow(2,i));
+      wait+=Math.floor(Math.random()*800);
+      await resp.text().catch(()=>{});
+      await sleep(wait);
+    }
+    throw new Error(label+' 仍返回 429（重试'+MAX+'次未恢复）');
+  }
   async function makeSession(){
     const kp=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
     const pub=b64u(new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey)));
-    const sr=await fetch('/api/crypto/session',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,publicKey:pub})});
+    const sr=await fetchRetry('/api/crypto/session',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,publicKey:pub})},'session');
     if(sr.status!==200) throw new Error('session '+sr.status);
     const sj=await sr.json();
     const impPub=await crypto.subtle.importKey('raw',unb64u(sj.publicKey),{name:'ECDH',namedCurve:'P-256'},false,[]);
@@ -193,7 +209,7 @@ GRAB = r"""(async()=>{
     const rid=b64u(crypto.getRandomValues(new Uint8Array(16)));
     const headers=new Headers();
     headers.set('X-LTX-Session',sess.sid);headers.set('X-LTX-Request',rid);
-    const resp=await fetch(path,{credentials:'include',headers});
+    const resp=await fetchRetry(path,{credentials:'include',headers},'grab '+path);
     const ct=(resp.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
     if(ct!=='application/vnd.ltx.encrypted+json') throw new Error('ct='+ct+' status='+resp.status);
     const ej=await resp.json();
@@ -209,7 +225,8 @@ GRAB = r"""(async()=>{
   for(let off=0;off<total;off+=100){
     let b;
     if(off===0) b=first;
-    else{ if(Date.now()>sess.expiresAt-5000) sess=await makeSession();
+    else{ await sleep(250+Math.floor(Math.random()*250));
+          if(Date.now()>sess.expiresAt-5000) sess=await makeSession();
           b=await grab(sess,'GET','/api/items?limit=100&offset='+off); }
     for(const it of b.items) all.push(it);
   }
