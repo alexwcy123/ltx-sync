@@ -361,6 +361,7 @@ def main():
     ap.add_argument('--cf-token', default=os.environ.get('CF_API_TOKEN'))
     ap.add_argument('--cdp-port', type=int, default=0)
     ap.add_argument('--out', default='source_items.json')
+    ap.add_argument('--prepared-out', default='', help='把转换后的 prepared 数据落成 JSON，供 lite 索引构建使用')
     ap.add_argument('--port', type=int, default=9333)
     ap.add_argument('--keep-browser', action='store_true')
     args = ap.parse_args()
@@ -393,6 +394,11 @@ def main():
         payload = prepare(d)
         print('    %d 条，avatars=%d，genres=%d' % (
             len(payload['items']), len(payload['avatars']), len(payload['genres'])))
+        if args.prepared_out:
+            with open(args.prepared_out, 'w', encoding='utf-8', newline='') as f:
+                json.dump(payload, f, ensure_ascii=False, separators=(',', ':'))
+            print('    已保存 prepared %s（%d 字节）'
+                  % (args.prepared_out, os.path.getsize(args.prepared_out)))
 
         print('[5] 写入 KV')
         if args.cf_token:
