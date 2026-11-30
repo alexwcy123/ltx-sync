@@ -10,10 +10,13 @@
 - 链接：模式表 + tracker 表压缩，逐条回环校验，不一致退化为原串
 """
 import gzip
+import io
 import json
 import re
 import sys
 import urllib.parse as up
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else 'prepared.json'
 OUT_IDX = 'items_idx.json'
