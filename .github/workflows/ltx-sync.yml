@@ -54,7 +54,15 @@ jobs:
       - name: 抓取源站并写入 KV
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-        run: python ltx_ci_sync.py --cf-token $env:CF_API_TOKEN --out source_items.json
+        run: python ltx_ci_sync.py --cf-token $env:CF_API_TOKEN --out source_items.json --prepared-out prepared.json
+
+      - name: 构建 lite 站索引/媒体/链接
+        run: python build_lite_data.py prepared.json
+
+      - name: 上传 lite 数据到 KV
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: python put_kv_lite.py
 
       - name: 校验 KV 内容
         shell: pwsh
@@ -79,7 +87,14 @@ jobs:
           $len = $raw.RawContentLength
           Write-Host "items_prepared 字节数: $len"
           if ($len -lt 1000000) { throw "items_prepared 体积异常: $len" }
-          Write-Host "校验通过：count=$count updated_at=$($meta.updated_at)"
+
+          # 抽样确认 lite 索引已更新（线上站点读的就是 items_idx）
+          $idx = Invoke-RestMethod "$base/items_idx" -Headers $h -TimeoutSec 180
+          $rows = [int]@($idx.r).Count
+          Write-Host "items_idx rows=$rows u=$($idx.u)"
+          if ($rows -lt 4000) { throw "items_idx 行数异常: $rows" }
+          if ([int]$idx.u -lt 1700000000000) { throw "items_idx updated_at 异常: $($idx.u)" }
+          Write-Host "校验通过：count=$count updated_at=$($meta.updated_at) lite_rows=$rows"
 
       - name: 失败时保留调试数据
         if: failure()
