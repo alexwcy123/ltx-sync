@@ -180,9 +180,10 @@ GRAB = r"""(async()=>{
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   async function fetchRetry(url,opts,label){
     const MAX=6;
+    const RETRY=[429,500,502,503,504];
     for(let i=0;i<MAX;i++){
       const resp=await fetch(url,opts);
-      if(resp.status!==429) return resp;
+      if(RETRY.indexOf(resp.status)<0) return resp;
       let wait;
       const ra=resp.headers.get('retry-after');
       if(ra && /^\d+$/.test(ra.trim())) wait=parseInt(ra.trim(),10)*1000;
@@ -191,7 +192,7 @@ GRAB = r"""(async()=>{
       await resp.text().catch(()=>{});
       await sleep(wait);
     }
-    throw new Error(label+' 仍返回 429（重试'+MAX+'次未恢复）');
+    throw new Error(label+' 仍返回 '+RETRY.join('/')+'（重试'+MAX+'次未恢复）');
   }
   async function makeSession(){
     const kp=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
