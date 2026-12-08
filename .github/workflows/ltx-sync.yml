@@ -64,6 +64,14 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: python put_kv_lite.py
 
+      - name: 构建并部署 Worker
+        continue-on-error: true
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          python build_worker.py
+          python deploy_lite.py
+
       - name: 校验 KV 内容
         shell: pwsh
         env:
