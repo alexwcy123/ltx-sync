@@ -1,0 +1,42 @@
+name: Probe Img
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: 探测图片源可达性
+        shell: pwsh
+        run: |
+          $ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+
+          function Try-Url($name, $url) {
+            try {
+              $r = Invoke-WebRequest -Uri $url -Headers @{ 'User-Agent' = $ua; 'Referer' = 'https://jdbstatic.com/' } -Method Head -TimeoutSec 30 -ErrorAction Stop
+              Write-Host ("{0,-22} {1} {2} len={3}" -f $name, $r.StatusCode, $r.Headers['Content-Type'], $r.Headers['Content-Length'])
+            } catch {
+              $code = $null
+              if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+              Write-Host ("{0,-22} ERR {1} {2}" -f $name, $code, $_.Exception.Message.Substring(0, [Math]::Min(60, $_.Exception.Message.Length)))
+            }
+          }
+
+          Write-Host "=== 直连源站图片 ==="
+          Try-Url "dmm-DGL028"  "https://pics.dmm.co.jp/digital/video/dgl00028/dgl00028pl.jpg"
+          Try-Url "dmm-SNIS995" "https://pics.dmm.co.jp/digital/video/snis00995/snis00995pl.jpg"
+          Try-Url "jdb-OXrnkO"  "https://c0.jdbstatic.com/covers/ox/OXrnkO.jpg"
+
+          Write-Host ""
+          Write-Host "=== 经已部署 Worker 的 /img ==="
+          $enc = [uri]::EscapeDataString("https://pics.dmm.co.jp/digital/video/dgl00028/dgl00028pl.jpg")
+          Try-Url "worker-dmm" "https://1103e.100cf.de5.net/img?u=$enc&w=480"
+          $enc2 = [uri]::EscapeDataString("https://c0.jdbstatic.com/covers/ox/OXrnkO.jpg")
+          Try-Url "worker-jdb" "https://1103e.100cf.de5.net/img?u=$enc2&w=480"
+
+          Write-Host ""
+          Write-Host "=== 线上数据规模 ==="
+          $d = Invoke-RestMethod "https://1103e.100cf.de5.net/api/items" -Headers @{ 'User-Agent' = $ua } -TimeoutSec 120
+          Write-Host "rows=$($d.r.Count) u=$($d.u)"
