@@ -45,14 +45,17 @@ def put(tbl, idx, v):
 
 
 def split_img(v):
-    m = PAT.match(v or '')
-    if not m:
+    """图片字段一律保留原始 URL 字符串。
+
+    历史实现会把 /img?u=...&w=... 拆成 [hostIdx, path, w] 三元组，前端再拼回
+    /img 代理；但 Worker 的 /img 依赖 Cloudflare 图像变换（cf.image），对
+    jdbstatic / dmm / javfree 全部返回 upstream 429（实测 20%~76% 失败率），
+    而浏览器直连这些图源 100% 成功。因此现在直接透传原始 URL，
+    imgUrl() 对字符串原样返回，走浏览器直连。
+    """
+    if not isinstance(v, str):
         return v or ''
-    d = up.unquote(m.group(1))
-    mm = re.match(r'https?://([^/]+)(/.*)$', d)
-    if not mm:
-        return v
-    return [put(hosts, hidx, mm.group(1)), mm.group(2), int(m.group(2))]
+    return v
 
 
 def q2(v):
