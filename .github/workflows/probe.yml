@@ -5,38 +5,43 @@ on:
 
 jobs:
   probe:
-    runs-on: windows-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - name: 探测图片源可达性
-        shell: pwsh
+      - name: probe
+        shell: bash
         run: |
-          $ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-
-          function Try-Url($name, $url) {
-            try {
-              $r = Invoke-WebRequest -Uri $url -Headers @{ 'User-Agent' = $ua; 'Referer' = 'https://jdbstatic.com/' } -Method Head -TimeoutSec 30 -ErrorAction Stop
-              Write-Host ("{0,-22} {1} {2} len={3}" -f $name, $r.StatusCode, $r.Headers['Content-Type'], $r.Headers['Content-Length'])
-            } catch {
-              $code = $null
-              if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
-              Write-Host ("{0,-22} ERR {1} {2}" -f $name, $code, $_.Exception.Message.Substring(0, [Math]::Min(60, $_.Exception.Message.Length)))
-            }
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+          t() {
+            name="$1"; url="$2"
+            out=$(curl -s -o /dev/null -w "%{http_code} %{size_download} %{content_type}" -A "$UA" -H "Referer: https://jdbstatic.com/" --max-time 40 "$url" 2>/dev/null)
+            printf "%-16s %s\n" "$name" "$out"
           }
+          enc() { python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$1"; }
 
-          Write-Host "=== 直连源站图片 ==="
-          Try-Url "dmm-DGL028"  "https://pics.dmm.co.jp/digital/video/dgl00028/dgl00028pl.jpg"
-          Try-Url "dmm-SNIS995" "https://pics.dmm.co.jp/digital/video/snis00995/snis00995pl.jpg"
-          Try-Url "jdb-OXrnkO"  "https://c0.jdbstatic.com/covers/ox/OXrnkO.jpg"
+          echo "=== runner 直连图源 ==="
+          t jdb-bad  "https://c0.jdbstatic.com/covers/35/35vwe.jpg"
+          t jdb-ok   "https://c0.jdbstatic.com/covers/zn/ZN84v7.jpg"
+          t dmm-pl   "https://pics.dmm.co.jp/digital/video/ssis00161/ssis00161pl.jpg"
+          t dmm-ps   "https://pics.dmm.co.jp/digital/video/ssis00161/ssis00161ps.jpg"
+          t javfree  "https://cf.javfree.me/HLIC/JUR-165-demosaic.jpeg"
 
-          Write-Host ""
-          Write-Host "=== 经已部署 Worker 的 /img ==="
-          $enc = [uri]::EscapeDataString("https://pics.dmm.co.jp/digital/video/dgl00028/dgl00028pl.jpg")
-          Try-Url "worker-dmm" "https://1103e.100cf.de5.net/img?u=$enc&w=480"
-          $enc2 = [uri]::EscapeDataString("https://c0.jdbstatic.com/covers/ox/OXrnkO.jpg")
-          Try-Url "worker-jdb" "https://1103e.100cf.de5.net/img?u=$enc2&w=480"
+          echo ""
+          echo "=== 经已部署 Worker /img ==="
+          t wk-jdb-bad "https://1103e.100cf.de5.net/img?u=$(enc https://c0.jdbstatic.com/covers/35/35vwe.jpg)&w=480"
+          t wk-jdb-ok  "https://1103e.100cf.de5.net/img?u=$(enc https://c0.jdbstatic.com/covers/zn/ZN84v7.jpg)&w=480"
+          t wk-dmm     "https://1103e.100cf.de5.net/img?u=$(enc https://pics.dmm.co.jp/digital/video/ssis00161/ssis00161pl.jpg)&w=480"
 
-          Write-Host ""
-          Write-Host "=== 线上数据规模 ==="
-          $d = Invoke-RestMethod "https://1103e.100cf.de5.net/api/items" -Headers @{ 'User-Agent' = $ua } -TimeoutSec 120
-          Write-Host "rows=$($d.r.Count) u=$($d.u)"
+          echo ""
+          echo "=== 源站可达性（runner 视角）==="
+          t src-root   "https://ltxlib.dpdns.org/"
+          t src-crypto "https://ltxlib.dpdns.org/api/crypto/session"
+          t src-health "https://ltxlib.dpdns.org/health"
+
+          echo ""
+          echo "=== 源站根响应头 ==="
+          curl -s -D - -o /dev/null -A "$UA" --max-time 30 "https://ltxlib.dpdns.org/" | head -25
+
+          echo ""
+          echo "=== 线上数据规模 ==="
+          curl -s -A "$UA" --max-time 120 "https://1103e.100cf.de5.net/api/items" | python3 -c "import json,sys;d=json.load(sys.stdin);print('rows=%d u=%s'%(len(d['r']),d['u']))"
