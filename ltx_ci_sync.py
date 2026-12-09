@@ -259,13 +259,17 @@ def wait_turnstile(cdp, max_wait=240):
 
 # ---------------------------------------------------------------- 格式转换
 def wrap_img(u, w):
+    """保留图源原始 URL，不再包成 /img 代理。
+
+    2026-12-09 实测：Worker 的 /img 走 Cloudflare 图像变换（cf.image），
+    对 c0.jdbstatic.com / pics.dmm.co.jp / cf.javfree.me 一律返回 upstream 429，
+    20%~76% 的封面因此显示不出来；而浏览器 <img> 直连这些图源 100% 成功
+    （CDP 实测 naturalWidth 800/1200）。前端 imgUrl() 对字符串型 cover 原样返回，
+    所以这里必须给原始 URL，代理仅作为历史兼容保留在 Worker 里。
+    """
     if not isinstance(u, str) or not u.startswith(('http://', 'https://')):
         return u
-    from urllib.parse import urlparse, quote
-    h = (urlparse(u).hostname or '').lower()
-    if not any(h == d or h.endswith('.' + d) for d in IMG_HOSTS):
-        return u
-    return '/img?u=' + quote(u, safe='') + ('&w=%d' % w if w else '')
+    return u
 
 
 def prepare(src):
