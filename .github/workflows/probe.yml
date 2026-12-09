@@ -11,23 +11,5 @@ jobs:
       - name: probe
         shell: bash
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-          S="https://ltxlib.dpdns.org"
-          curl -s -A "$UA" --max-time 40 "$S/" -o /tmp/root.html
-          echo "root bytes = $(wc -c < /tmp/root.html)"
-          cat > /tmp/a.py <<'EOF'
-import re
-s = open('/tmp/root.html', encoding='utf-8', errors='replace').read()
-print('len', len(s))
-for kw in ['IPTD-909', 'catalogTotal', '__DATA__', 'window.__', 'application/json',
-           '"code"', 'items', 'snapshot', 'api/items', 'turnstile', 'hc-widget']:
-    print('  %-20s %d' % (kw, s.count(kw)))
-blocks = re.findall(r'<script[^>]*>(.*?)</script>', s, re.S)
-print('script blocks =', len(blocks))
-for i, b in enumerate(sorted(blocks, key=len, reverse=True)[:4]):
-    print('  #%d len=%d head=%s' % (i, len(b), b.strip()[:70].replace('\n', ' ')))
-codes = re.findall(r'\b[A-Z]{2,6}-\d{2,5}\b', s)
-print('codes =', len(codes), codes[:8])
-print('sitekeys =', sorted(set(re.findall(r'0x4AAAAAA[A-Za-z0-9_-]{10,}', s)))[:3])
-EOF
+          echo "CmltcG9ydCByZSwganNvbiwgc3lzLCB1cmxsaWIucmVxdWVzdAoKVUEgPSAnTW96aWxsYS81LjAgKFdpbmRvd3MgTlQgMTAuMDsgV2luNjQ7IHg2NCkgQXBwbGVXZWJLaXQvNTM3LjM2IChLSFRNTCwgbGlrZSBHZWNrbykgQ2hyb21lLzE0MC4wLjAuMCBTYWZhcmkvNTM3LjM2JwpTID0gJ2h0dHBzOi8vbHR4bGliLmRwZG5zLm9yZycKCmRlZiBnZXQocGF0aCwgZXh0cmE9Tm9uZSk6CiAgICBoID0geydVc2VyLUFnZW50JzogVUEsICdBY2NlcHQtRW5jb2RpbmcnOiAnZ3ppcCd9CiAgICBpZiBleHRyYTogaC51cGRhdGUoZXh0cmEpCiAgICByZXEgPSB1cmxsaWIucmVxdWVzdC5SZXF1ZXN0KFMgKyBwYXRoLCBoZWFkZXJzPWgpCiAgICB0cnk6CiAgICAgICAgd2l0aCB1cmxsaWIucmVxdWVzdC51cmxvcGVuKHJlcSwgdGltZW91dD00MCkgYXMgcjoKICAgICAgICAgICAgYiA9IHIucmVhZCgpCiAgICAgICAgICAgIGlmIHIuaGVhZGVycy5nZXQoJ0NvbnRlbnQtRW5jb2RpbmcnKSA9PSAnZ3ppcCc6CiAgICAgICAgICAgICAgICBpbXBvcnQgZ3ppcDsgYiA9IGd6aXAuZGVjb21wcmVzcyhiKQogICAgICAgICAgICByZXR1cm4gci5zdGF0dXMsIGIsIGRpY3Qoci5oZWFkZXJzKQogICAgZXhjZXB0IHVybGxpYi5lcnJvci5IVFRQRXJyb3IgYXMgZToKICAgICAgICBiID0gZS5yZWFkKCkKICAgICAgICByZXR1cm4gZS5jb2RlLCBiLCBkaWN0KGUuaGVhZGVycykKCnN0LCBiLCBoID0gZ2V0KCcvJykKcyA9IGIuZGVjb2RlKCd1dGYtOCcsICdyZXBsYWNlJykKcHJpbnQoJ3Jvb3Q6IHN0YXR1cz0lcyBieXRlcz0lZCcgJSAoc3QsIGxlbihiKSkpCmZvciBrdyBpbiBbJ2hjLXdpZGdldCcsICdodW1hbi1jaGVjaycsICd0dXJuc3RpbGUnLCAnY2hhbGxlbmdlcy5jbG91ZGZsYXJlLmNvbScsCiAgICAgICAgICAgJ2FwaS9jcnlwdG8vc2Vzc2lvbicsICdjYXRhbG9nVG90YWwnLCAnc2l0ZWtleSddOgogICAgcHJpbnQoJyAgJS0yNHMgJWQnICUgKGt3LCBzLmNvdW50KGt3KSkpCgpzayA9IHNvcnRlZChzZXQocmUuZmluZGFsbChyJzB4NEFBQUFBQVtBLVphLXowLTlfLV17MTAsfScsIHMpKSkKcHJpbnQoJ3NpdGVrZXkgPScsIHNrWzozXSkKCiMg5om+IFR1cm5zdGlsZSDnm7jlhbMgSlMg54mH5q61CmZvciBtIGluIHJlLmZpbmRpdGVyKHInLnsxNjB9dHVybnN0aWxlLnsyNjB9JywgcywgcmUuSSk6CiAgICBwcmludCgnLS0tIHR1cm5zdGlsZSBjdHggLS0tJykKICAgIHByaW50KG0uZ3JvdXAoMCkucmVwbGFjZSgnXG4nLCAnICcpWzo0MjBdKQogICAgYnJlYWsKCmZvciBtIGluIHJlLmZpbmRpdGVyKHInLnsxMjB9KGhjLXdpZGdldHxodW1hbi1jaGVjaykuezI2MH0nLCBzKToKICAgIHByaW50KCctLS0gaHVtYW4tY2hlY2sgY3R4IC0tLScpCiAgICBwcmludChtLmdyb3VwKDApLnJlcGxhY2UoJ1xuJywgJyAnKVs6NDIwXSkKICAgIGJyZWFrCgojIHNlc3Npb24g5o6l5Y+jCnN0MiwgYjIsIGgyID0gZ2V0KCcvYXBpL2NyeXB0by9zZXNzaW9uJywgeydSZWZlcmVyJzogUyArICcvJywgJ09yaWdpbic6IFN9KQpwcmludCgnR0VUIHNlc3Npb246IHN0YXR1cz0lcyBib2R5PSVzJyAlIChzdDIsIGIyWzoxNTBdLmRlY29kZSgndXRmLTgnLCAncmVwbGFjZScpKSkK" | base64 -d > /tmp/a.py
           python3 /tmp/a.py
