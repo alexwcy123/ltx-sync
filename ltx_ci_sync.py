@@ -266,18 +266,39 @@ GRAB = r"""(async()=>{
 
 
 TURNSTILE_BOX = r"""(function(){
-  // 源站把 Turnstile 挂在 .hc-widget 里（Shadow DOM 不可穿透），
-  // 这里只取容器在视口中的矩形，再用 Input.dispatchMouseEvent 投递真实点击。
-  const w = document.querySelector('.hc-widget');
-  if(!w) return JSON.stringify({found:false});
-  const r = w.getBoundingClientRect();
-  const cs = getComputedStyle(w);
+  // Turnstile 的 iframe 与 .hc-widget 都可能位于 shadow root 内，普通 querySelector 找不到。
+  // 这里递归遍历所有 shadow root，收集所有可能的验证容器与 iframe 矩形。
+  function walk(root, out, depth){
+    if(!root || depth > 6) return;
+    var els = [];
+    try { els = root.querySelectorAll('*'); } catch(e){ return; }
+    for(var i=0;i<els.length;i++){
+      var el = els[i];
+      var cls = (el.className && el.className.toString) ? el.className.toString() : '';
+      var tag = el.tagName ? el.tagName.toLowerCase() : '';
+      var isCand = (tag === 'iframe') || /hc-widget|human-check|turnstile|cf-turnstile/.test(cls);
+      if(isCand){
+        var r = el.getBoundingClientRect();
+        var cs = getComputedStyle(el);
+        out.push({
+          tag: tag, cls: cls.slice(0,60),
+          x: r.left + r.width/2, y: r.top + r.height/2,
+          w: Math.round(r.width), h: Math.round(r.height),
+          vis: r.width > 4 && r.height > 4 && cs.display !== 'none' && cs.visibility !== 'hidden',
+          src: (el.src || '').slice(0, 70)
+        });
+      }
+      if(el.shadowRoot) walk(el.shadowRoot, out, depth + 1);
+    }
+  }
+  var out = [];
+  walk(document, out, 0);
   return JSON.stringify({
-    found:true,
-    x: r.left + r.width/2, y: r.top + r.height/2,
-    w: r.width, h: r.height,
-    visible: r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden',
-    iframes: document.querySelectorAll('iframe').length
+    cands: out.slice(0, 12),
+    n: out.length,
+    title: document.title.slice(0,60),
+    bodyLen: document.body ? document.body.innerHTML.length : 0,
+    txt: (document.body ? document.body.innerText : '').slice(0, 90).replace(/\s+/g,' ')
   });
 })()"""
 
@@ -294,6 +315,7 @@ def wait_turnstile(cdp, max_wait=300):
     t0 = time.time()
     last = None
     clicks = 0
+    dumped = False
     while time.time() - t0 < max_wait:
         try:
             last = cdp.eval(SESS_PROBE, timeout=40)
@@ -306,12 +328,19 @@ def wait_turnstile(cdp, max_wait=300):
         # 会话仍被拦：尝试点击验证框
         if clicks < 8 and last in ('403', '428'):
             try:
-                info = json.loads(cdp.eval(TURNSTILE_BOX, timeout=30) or '{}')
-                if info.get('found') and info.get('visible'):
-                    cdp.click_at(info['x'], info['y'])
+                raw = cdp.eval(TURNSTILE_BOX, timeout=30) or '{}'
+                info = json.loads(raw)
+                if not dumped:
+                    print('    DOM 诊断: %s' % json.dumps(info, ensure_ascii=False)[:600])
+                    dumped = True
+                cands = [c for c in info.get('cands', []) if c.get('vis')]
+                if cands:
+                    c = cands[0]
+                    cdp.click_at(c['x'], c['y'])
                     clicks += 1
-                    print('    点击验证框 #%d @(%.0f,%.0f) %.0fx%.0f'
-                          % (clicks, info['x'], info['y'], info['w'], info['h']))
+                    print('    点击验证框 #%d <%s class=%s> @(%.0f,%.0f) %dx%d'
+                          % (clicks, c.get('tag'), c.get('cls', '')[:24],
+                             c['x'], c['y'], c['w'], c['h']))
                     time.sleep(6)
                     continue
             except Exception as e:
