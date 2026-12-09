@@ -12,36 +12,39 @@ jobs:
         shell: bash
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-          t() {
-            name="$1"; url="$2"
-            out=$(curl -s -o /dev/null -w "%{http_code} %{size_download} %{content_type}" -A "$UA" -H "Referer: https://jdbstatic.com/" --max-time 40 "$url" 2>/dev/null)
-            printf "%-16s %s\n" "$name" "$out"
-          }
-          enc() { python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$1"; }
+          S="https://ltxlib.dpdns.org"
 
-          echo "=== runner 直连图源 ==="
-          t jdb-bad  "https://c0.jdbstatic.com/covers/35/35vwe.jpg"
-          t jdb-ok   "https://c0.jdbstatic.com/covers/zn/ZN84v7.jpg"
-          t dmm-pl   "https://pics.dmm.co.jp/digital/video/ssis00161/ssis00161pl.jpg"
-          t dmm-ps   "https://pics.dmm.co.jp/digital/video/ssis00161/ssis00161ps.jpg"
-          t javfree  "https://cf.javfree.me/HLIC/JUR-165-demosaic.jpeg"
+          echo "=== A. 纯 HTTP 能否拿到加密会话（决定能否脱离浏览器）==="
+          echo -n "POST {} -> "
+          curl -s -o /tmp/r1 -w "%{http_code}\n" -X POST -A "$UA" \
+            -H "Content-Type: application/json" -H "Origin: $S" -H "Referer: $S/" \
+            --max-time 30 -d '{}' "$S/api/crypto/session"
+          head -c 200 /tmp/r1; echo
 
           echo ""
-          echo "=== 经已部署 Worker /img ==="
-          t wk-jdb-bad "https://1103e.100cf.de5.net/img?u=$(enc https://c0.jdbstatic.com/covers/35/35vwe.jpg)&w=480"
-          t wk-jdb-ok  "https://1103e.100cf.de5.net/img?u=$(enc https://c0.jdbstatic.com/covers/zn/ZN84v7.jpg)&w=480"
-          t wk-dmm     "https://1103e.100cf.de5.net/img?u=$(enc https://pics.dmm.co.jp/digital/video/ssis00161/ssis00161pl.jpg)&w=480"
+          echo -n "POST 合法 P-256 公钥 -> "
+          openssl ecparam -name prime256v1 -genkey -noout -out /tmp/k.pem 2>/dev/null
+          PUB=$(openssl ec -in /tmp/k.pem -pubout -outform DER 2>/dev/null | tail -c 65 | base64 -w0 | tr '+/' '-_' | tr -d '=')
+          curl -s -o /tmp/r2 -w "%{http_code}\n" -X POST -A "$UA" \
+            -H "Content-Type: application/json" -H "Origin: $S" -H "Referer: $S/" \
+            --max-time 30 -d "{\"v\":1,\"publicKey\":\"$PUB\"}" "$S/api/crypto/session"
+          head -c 400 /tmp/r2; echo
 
           echo ""
-          echo "=== 源站可达性（runner 视角）==="
-          t src-root   "https://ltxlib.dpdns.org/"
-          t src-crypto "https://ltxlib.dpdns.org/api/crypto/session"
-          t src-health "https://ltxlib.dpdns.org/health"
+          echo -n "GET /api/items?limit=1 -> "
+          curl -s -o /tmp/r3 -w "%{http_code}\n" -A "$UA" -H "Referer: $S/" --max-time 30 "$S/api/items?limit=1"
+          head -c 200 /tmp/r3; echo
 
           echo ""
-          echo "=== 源站根响应头 ==="
-          curl -s -D - -o /dev/null -A "$UA" --max-time 30 "https://ltxlib.dpdns.org/" | head -25
+          echo "=== B. 根页面是否带 Turnstile 门禁 ==="
+          curl -s -A "$UA" --max-time 30 "$S/" -o /tmp/root.html
+          echo "bytes=$(wc -c < /tmp/root.html)"
+          grep -o 'hc-widget\|human-check\|challenges.cloudflare.com\|turnstile' /tmp/root.html | sort | uniq -c
+          echo -n "首行: "; head -c 120 /tmp/root.html; echo
 
           echo ""
-          echo "=== 线上数据规模 ==="
-          curl -s -A "$UA" --max-time 120 "https://1103e.100cf.de5.net/api/items" | python3 -c "import json,sys;d=json.load(sys.stdin);print('rows=%d u=%s'%(len(d['r']),d['u']))"
+          echo "=== C. 图源：CF 边缘能否直取 jdbstatic（不经图像变换）==="
+          # 用第三方 CORS 代理代表“非 CF 出口”做对照
+          t() { curl -s -o /dev/null -w "%-14s %{http_code} %{size_download}\n" -A "$UA" -H "Referer: https://jdbstatic.com/" --max-time 40 "$1"; }
+          printf "%-14s" "direct-bad"; t "https://c0.jdbstatic.com/covers/35/35vwe.jpg"
+          printf "%-14s" "direct-ok";  t "https://c0.jdbstatic.com/covers/zn/ZN84v7.jpg"
