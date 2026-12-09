@@ -293,14 +293,41 @@ TURNSTILE_BOX = r"""(function(){
   }
   var out = [];
   walk(document, out, 0);
+
+  // 年龄门 / 免责声明：首次用全新 profile 访问会先停在这一屏，
+  // 必须点「同意」才会渲染 Turnstile。
+  var btns = [];
+  var all = document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]');
+  for(var j=0;j<all.length;j++){
+    var b = all[j];
+    var t = (b.textContent || b.value || '').trim().replace(/\s+/g,' ');
+    if(!t) continue;
+    var rr = b.getBoundingClientRect();
+    var bcs = getComputedStyle(b);
+    if(rr.width < 4 || rr.height < 4) continue;
+    if(bcs.display === 'none' || bcs.visibility === 'hidden') continue;
+    btns.push({t: t.slice(0,50), x: rr.left + rr.width/2, y: rr.top + rr.height/2,
+               w: Math.round(rr.width), h: Math.round(rr.height)});
+  }
+
   return JSON.stringify({
     cands: out.slice(0, 12),
     n: out.length,
+    btns: btns.slice(0, 15),
+    nb: btns.length,
     title: document.title.slice(0,60),
     bodyLen: document.body ? document.body.innerHTML.length : 0,
-    txt: (document.body ? document.body.innerText : '').slice(0, 90).replace(/\s+/g,' ')
+    txt: (document.body ? document.body.innerText : '').slice(0, 120).replace(/\s+/g,' ')
   });
 })()"""
+
+# 年龄门「同意」按钮的特征词（中英日）
+GATE_RE = re.compile(
+    r'(i\s*agree|agree|accept|enter|continue|proceed|yes|confirm|'
+    r'同意|进入|继续|确认|我已满|已满18|我已知晓|接受|'
+    r'同意する|入る|確認)', re.I)
+# 反向特征：这些词是「离开」，绝不能点
+LEAVE_RE = re.compile(r'(leave|exit|go\s*back|离开|退出|返回|去(别处)?|no\b|不同意)', re.I)
 
 
 def wait_turnstile(cdp, max_wait=300):
@@ -315,6 +342,7 @@ def wait_turnstile(cdp, max_wait=300):
     t0 = time.time()
     last = None
     clicks = 0
+    gate_done = False
     dumped = False
     while time.time() - t0 < max_wait:
         try:
@@ -325,16 +353,40 @@ def wait_turnstile(cdp, max_wait=300):
             print('    Turnstile 通过（%.0fs，点击 %d 次）' % (time.time() - t0, clicks))
             return True
 
-        # 会话仍被拦：尝试点击验证框
-        if clicks < 8 and last in ('403', '428'):
+        if last in ('403', '428'):
             try:
                 raw = cdp.eval(TURNSTILE_BOX, timeout=30) or '{}'
                 info = json.loads(raw)
                 if not dumped:
-                    print('    DOM 诊断: %s' % json.dumps(info, ensure_ascii=False)[:600])
+                    print('    DOM: %s' % json.dumps(info, ensure_ascii=False)[:700])
                     dumped = True
+
+                # 1) 先过年龄门：全新 profile 首访停在 18+ 免责页，Turnstile 还没渲染
+                if not gate_done:
+                    btns = info.get('btns') or []
+                    pick = None
+                    for b in btns:
+                        t = b.get('t', '')
+                        if LEAVE_RE.search(t):
+                            continue
+                        if GATE_RE.search(t):
+                            pick = b
+                            break
+                    # 兜底：只有一个按钮时直接点它
+                    if not pick and len(btns) == 1 and not LEAVE_RE.search(btns[0].get('t', '')):
+                        pick = btns[0]
+                    if pick:
+                        cdp.click_at(pick['x'], pick['y'])
+                        gate_done = True
+                        clicks += 1
+                        print('    点击年龄门「%s」@(%.0f,%.0f)'
+                              % (pick.get('t', '')[:24], pick['x'], pick['y']))
+                        time.sleep(5)
+                        continue
+
+                # 2) 再过 Turnstile：点击可见的验证容器
                 cands = [c for c in info.get('cands', []) if c.get('vis')]
-                if cands:
+                if cands and clicks < 10:
                     c = cands[0]
                     cdp.click_at(c['x'], c['y'])
                     clicks += 1
@@ -344,10 +396,11 @@ def wait_turnstile(cdp, max_wait=300):
                     time.sleep(6)
                     continue
             except Exception as e:
-                print('    点击失败: %s' % str(e)[:80])
+                print('    交互失败: %s' % str(e)[:80])
 
         time.sleep(4)
-    print('    Turnstile 未通过，最后状态=%s（点击 %d 次）' % (last, clicks))
+    print('    Turnstile 未通过，最后状态=%s（点击 %d 次，年龄门=%s）'
+          % (last, clicks, gate_done))
     return False
 
 
