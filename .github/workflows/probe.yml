@@ -13,38 +13,40 @@ jobs:
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
           S="https://ltxlib.dpdns.org"
-
-          echo "=== A. 纯 HTTP 能否拿到加密会话（决定能否脱离浏览器）==="
-          echo -n "POST {} -> "
-          curl -s -o /tmp/r1 -w "%{http_code}\n" -X POST -A "$UA" \
-            -H "Content-Type: application/json" -H "Origin: $S" -H "Referer: $S/" \
-            --max-time 30 -d '{}' "$S/api/crypto/session"
-          head -c 200 /tmp/r1; echo
+          curl -s -A "$UA" --max-time 40 "$S/" -o /tmp/root.html
+          echo "root bytes = $(wc -c < /tmp/root.html)"
 
           echo ""
-          echo -n "POST 合法 P-256 公钥 -> "
-          openssl ecparam -name prime256v1 -genkey -noout -out /tmp/k.pem 2>/dev/null
-          PUB=$(openssl ec -in /tmp/k.pem -pubout -outform DER 2>/dev/null | tail -c 65 | base64 -w0 | tr '+/' '-_' | tr -d '=')
-          curl -s -o /tmp/r2 -w "%{http_code}\n" -X POST -A "$UA" \
-            -H "Content-Type: application/json" -H "Origin: $S" -H "Referer: $S/" \
-            --max-time 30 -d "{\"v\":1,\"publicKey\":\"$PUB\"}" "$S/api/crypto/session"
-          head -c 400 /tmp/r2; echo
+          echo "=== 1. 根 HTML 是否内联了影片数据（可绕过 Turnstile）==="
+          for kw in 'IPTD-909' 'catalogTotal' '__DATA__' 'window.__' 'application/json' 'totalItems' '"code"' 'items'; do
+            n=$(grep -o "$kw" /tmp/root.html | wc -l)
+            printf "  %-20s %s\n" "$kw" "$n"
+          done
 
           echo ""
-          echo -n "GET /api/items?limit=1 -> "
-          curl -s -o /tmp/r3 -w "%{http_code}\n" -A "$UA" -H "Referer: $S/" --max-time 30 "$S/api/items?limit=1"
-          head -c 200 /tmp/r3; echo
+          echo "=== 2. 内联 script 块统计 ==="
+          python3 - <<'PY'
+          import re
+          s=open('/tmp/root.html',encoding='utf-8',errors='replace').read()
+          blocks=re.findall(r'<script[^>]*>(.*?)</script>', s, re.S)
+          print('  script 块数 =', len(blocks))
+          for i,b in enumerate(sorted(blocks,key=len,reverse=True)[:5]):
+              print('   #%d len=%d  head=%s' % (i,len(b), b.strip()[:80].replace('\n',' ')))
+          # 找番号样式
+          codes=re.findall(r'\b[A-Z]{2,6}-\d{2,5}\b', s)
+          print('  番号样式命中 =', len(codes), '样例', codes[:8])
+          PY
 
           echo ""
-          echo "=== B. 根页面是否带 Turnstile 门禁 ==="
-          curl -s -A "$UA" --max-time 30 "$S/" -o /tmp/root.html
-          echo "bytes=$(wc -c < /tmp/root.html)"
-          grep -o 'hc-widget\|human-check\|challenges.cloudflare.com\|turnstile' /tmp/root.html | sort | uniq -c
-          echo -n "首行: "; head -c 120 /tmp/root.html; echo
+          echo "=== 3. 页面是否要求点击 Turnstile（sitekey 与模式）==="
+          grep -o '0x4AAAAAA[A-Za-z0-9_-]*' /tmp/root.html | sort -u | head -3
+          grep -o 'data-size="[a-z]*"' /tmp/root.html | sort | uniq -c | head
+          grep -o 'cf-turnstile\|h-captcha\|turnstile.render\|execute(' /tmp/root.html | sort | uniq -c
 
           echo ""
-          echo "=== C. 图源：CF 边缘能否直取 jdbstatic（不经图像变换）==="
-          # 用第三方 CORS 代理代表“非 CF 出口”做对照
-          t() { curl -s -o /dev/null -w "%-14s %{http_code} %{size_download}\n" -A "$UA" -H "Referer: https://jdbstatic.com/" --max-time 40 "$1"; }
-          printf "%-14s" "direct-bad"; t "https://c0.jdbstatic.com/covers/35/35vwe.jpg"
-          printf "%-14s" "direct-ok";  t "https://c0.jdbstatic.com/covers/zn/ZN84v7.jpg"
+          echo "=== 4. 尝试带 Referer 与 cookie 的 session 请求 ==="
+          echo -n "  无 cookie POST session -> "
+          curl -s -o /tmp/s1 -w "%{http_code}\n" -X POST -A "$UA" -H "Content-Type: application/json" \
+            -H "Origin: $S" -H "Referer: $S/" --max-time 30 -c /tmp/ck.txt -d '{}' "$S/api/crypto/session"
+          cat /tmp/s1; echo
+          echo "  set-cookie:"; grep -v '^#' /tmp/ck.txt 2>/dev/null | head -5
