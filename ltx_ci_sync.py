@@ -10,7 +10,7 @@ ltx_ci_sync.py —— 纯 CDP 方案：启动真实 Edge/Chrome → 过 Turnstil
   python ltx_ci_sync.py --cf-token <TOKEN>          # 抓取 + 直接调 Cloudflare API 写 KV
   python ltx_ci_sync.py --cdp-port 9225             # 抓取 + 用已登录的 dash 浏览器写 KV
 """
-import argparse, base64, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, io
+import argparse, base64, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time, io
 import urllib.request, urllib.error
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
