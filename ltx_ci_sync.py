@@ -112,6 +112,30 @@ class CDP:
             elif op == 8:
                 raise RuntimeError('WebSocket 被关闭')
 
+    def send(self, method, params=None, timeout=60):
+        """通用 CDP 调用。Turnstile 的 iframe 是跨域的，无法用 JS 点击，
+        必须用 Input.dispatchMouseEvent 投递真实鼠标事件到坐标。"""
+        self.sock.settimeout(timeout + 15)
+        msg = json.dumps({'id': 2, 'method': method, 'params': params or {}})
+        self._send(msg.encode('utf-8'))
+        while True:
+            op, d = self._recv()
+            if op == 1:
+                obj = json.loads(d)
+                if obj.get('id') == 2:
+                    if 'error' in obj:
+                        raise RuntimeError('CDP %s: %s' % (method, str(obj['error'])[:200]))
+                    return obj.get('result', {})
+            elif op == 8:
+                raise RuntimeError('WebSocket 被关闭')
+
+    def click_at(self, x, y):
+        for t in ('mousePressed', 'mouseReleased'):
+            self.send('Input.dispatchMouseEvent', {
+                'type': t, 'x': x, 'y': y, 'button': 'left',
+                'clickCount': 1, 'buttons': 1 if t == 'mousePressed' else 0,
+            })
+
     def close(self):
         try:
             self.sock.close()
@@ -241,19 +265,60 @@ GRAB = r"""(async()=>{
 })()"""
 
 
-def wait_turnstile(cdp, max_wait=240):
+TURNSTILE_BOX = r"""(function(){
+  // 源站把 Turnstile 挂在 .hc-widget 里（Shadow DOM 不可穿透），
+  // 这里只取容器在视口中的矩形，再用 Input.dispatchMouseEvent 投递真实点击。
+  const w = document.querySelector('.hc-widget');
+  if(!w) return JSON.stringify({found:false});
+  const r = w.getBoundingClientRect();
+  const cs = getComputedStyle(w);
+  return JSON.stringify({
+    found:true,
+    x: r.left + r.width/2, y: r.top + r.height/2,
+    w: r.width, h: r.height,
+    visible: r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden',
+    iframes: document.querySelectorAll('iframe').length
+  });
+})()"""
+
+
+def wait_turnstile(cdp, max_wait=300):
+    """等 Turnstile 通过。
+
+    2026-12-08 17:13 UTC 起源站给所有 /api/* 加了人机验证门禁：
+      POST /api/crypto/session -> 403 {"error":"请先完成人机验证","reason":"verify",
+                                       "sitekey":"0x4AAAAAAGBeK1fYUja428JN"}
+    页面加载后会自动渲染 Turnstile；若处于交互模式需要点击一次。
+    iframe 是跨域的，JS 点不到，必须用 Input.dispatchMouseEvent 投递真实鼠标事件。
+    """
     t0 = time.time()
     last = None
+    clicks = 0
     while time.time() - t0 < max_wait:
-        time.sleep(4)
         try:
             last = cdp.eval(SESS_PROBE, timeout=40)
         except Exception as e:
             last = 'E:%s' % str(e)[:60]
         if last == '200':
-            print('    Turnstile 通过（%.0fs）' % (time.time() - t0))
+            print('    Turnstile 通过（%.0fs，点击 %d 次）' % (time.time() - t0, clicks))
             return True
-    print('    Turnstile 未通过，最后状态=%s' % last)
+
+        # 会话仍被拦：尝试点击验证框
+        if clicks < 8 and last in ('403', '428'):
+            try:
+                info = json.loads(cdp.eval(TURNSTILE_BOX, timeout=30) or '{}')
+                if info.get('found') and info.get('visible'):
+                    cdp.click_at(info['x'], info['y'])
+                    clicks += 1
+                    print('    点击验证框 #%d @(%.0f,%.0f) %.0fx%.0f'
+                          % (clicks, info['x'], info['y'], info['w'], info['h']))
+                    time.sleep(6)
+                    continue
+            except Exception as e:
+                print('    点击失败: %s' % str(e)[:80])
+
+        time.sleep(4)
+    print('    Turnstile 未通过，最后状态=%s（点击 %d 次）' % (last, clicks))
     return False
 
 
