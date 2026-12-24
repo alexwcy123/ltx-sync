@@ -157,8 +157,6 @@ main{max-width:1620px;margin:0 auto;padding:18px 20px 70px}
 .card:hover .covers img.in,.card:focus-visible .covers img.in{transform:scale(1.2)}
 .cover-empty{position:absolute;inset:0;display:grid;place-items:center;
   color:var(--dim);font:600 var(--text-2xs)/1 var(--font-mono);letter-spacing:.5px}
-.cover-empty.noimg::after{content:'无图';position:absolute;bottom:8px;right:8px;
-  font:500 10px/1 var(--font-mono);color:var(--dim);opacity:.55}
 .count-badge{position:absolute;left:7px;top:7px;padding:2px 7px;border-radius:5px;
   background:rgba(0,0,0,.74);font:600 var(--text-2xs)/1.5 var(--font-mono);
   letter-spacing:.4px;backdrop-filter:blur(4px)}
@@ -362,6 +360,7 @@ main{max-width:1620px;margin:0 auto;padding:18px 20px 70px}
 </div>
 
 <script>
+
 (function(){
 'use strict';
 
@@ -376,12 +375,33 @@ var VIEW = [];
 var shown = 0;
 var F = { q:'', sort:'added', dir:'desc', year:null, genre:null, maker:null, actor:null, sub:false };
 
+/* ---------------- 简繁映射 ----------------
+   数据里大量是繁体（三上悠亞 / 戀乳癖 / 已婚婦女），用户输入简体时原本 0 命中。
+   这张表只覆盖库内出现过的字符，查询词和索引两侧都转成简体后再比对。 */
+var T2S_PAIRS = '「“」”『‘』’丟丢並并乗乘乾干亂乱亞亚佔占來来侶侣係系倉仓個个們们倖幸倫伦偉伟側侧偵侦偽伪傑杰備备傢家傭佣傳传債债傷伤傾倾僅仅働动僕仆儀仪億亿償偿優优兎兔兒儿內内兩两凜凛凱凯別别則则剎刹剛刚剝剥創创劃划劇剧劍剑効效勁劲動动務务勝胜勢势勵励勸劝區区協协卻却厭厌厲厉參参吶呐呂吕呪咒員员問问啓启喚唤喪丧喫吃單单嗎吗嗚呜嘆叹嘔呕嘗尝嘩哗噁恶噴喷嚐尝嚨咙嚴严囁嗫國国圍围園园圓圆團团執执堅坚報报場场塊块塗涂塚冢墜坠墮堕壇坛壓压壞坏壯壮壺壶夠够夢梦夥伙夾夹奧奥奪夺奮奋妬妒妳你姉姊姦奸姪侄婦妇媽妈嫵妩嫻娴嬌娇孫孙學学宮宫寢寝實实寧宁審审寫写寬宽寵宠寶宝將将專专尋寻對对導导屓屃層层屬属岡冈峯峰島岛嵐岚嶺岭嶽岳帥帅師师帳帐帶带幣币幫帮幹干幾几庫库廁厕廈厦廠厂廣广廳厅廻回弔吊張张強强彈弹彌弥後后徑径從从復复徵征徹彻恥耻悅悦悶闷惡恶惱恼愛爱慄栗態态慘惨慣惯慮虑慶庆慾欲憂忧憐怜憑凭憤愤憶忆懇恳應应懲惩懷怀懸悬懺忏戀恋戰战戲戏戶户拋抛拚拼挾挟捨舍掃扫掛挂採采換换揮挥損损搖摇搶抢搾榨摯挚摳抠撐撑撥拨撫抚撲扑擁拥擄掳擇择擊击擔担據据擬拟擴扩擺摆擼撸擽㧰擾扰攜携攝摄攣挛敗败敵敌數数斬斩斷断於于昇升時时暈晕暫暂曆历曇昙曬晒書书會会東东査查栞刊條条棄弃棗枣棟栋棲栖楓枫業业極极榮荣構构槍枪樁桩樂乐樓楼標标樞枢樣样樸朴樹树橋桥機机橫横檔档檢检檯台檳槟檻槛櫃柜櫻樱權权歐欧歡欢歲岁歴历歷历歸归殘残殺杀殻壳氣气氷冰汙污汚污決决沒没沖冲況况洩泄浹浃涼凉淒凄淵渊淺浅減减渦涡測测渾浑湊凑湧涌湯汤準准溫温溼湿滅灭滲渗滾滚滿满漁渔漢汉漬渍漸渐潔洁潛潜潤润潰溃澀涩澁涩澤泽濁浊濃浓濕湿濟济濤涛濫滥濱滨濺溅瀧泷瀨濑灘滩灣湾為为無无煙烟煩烦熱热燒烧營营燦灿爛烂爭争爺爷爾尔牆墙牽牵犧牺狀状猶犹獄狱獎奖獨独獲获獵猎獸兽獻献現现瑪玛環环產产産产甦苏畢毕畫画異异當当疊叠疎疏痙痉痺痹瘋疯療疗癒愈癡痴癢痒癮瘾發发皺皱盜盗盡尽監监盤盘眞真眾众睜睁瞞瞒矯矫砲炮確确碼码磯矶祕秘禦御禮礼稅税種种稱称積积穢秽穩稳窓窗窩窝窮穷窺窥竄窜競竞筆笔箋笺節节築筑篠筿簡简簫箫簽签簾帘籃篮籠笼粧妆糞粪糾纠紀纪約约紅红紋纹納纳紐纽純纯紗纱紙纸級级紡纺紬䌷細细紳绅紹绍紺绀終终組组絆绊結结絕绝絞绞絡络絢绚給给統统絲丝絶绝絹绢綁绑綑捆經经綜综網网綺绮綻绽綾绫綿绵緊紧緋绯緑绿緒绪線线締缔緣缘編编緩缓練练緹缇緻致縛缚縮缩縱纵總总績绩織织繩绳繪绘繰缲繼继續续纏缠纖纤罰罚罵骂罷罢羅罗羈羁羨羡義义習习翹翘聖圣聞闻聲声職职聽听脅胁脫脱脹胀腎肾腦脑腫肿腳脚腸肠膚肤膩腻膽胆臉脸臥卧臨临與与興兴舉举舊旧艷艳莊庄莖茎華华菸烟萬万葉叶蒼苍蓋盖蓮莲蕩荡蕭萧薊蓟薔蔷薦荐藍蓝藝艺藥药蘆芦蘇苏蘭兰蘿萝處处虛虚虜虏號号虧亏螢萤蟲虫蠟蜡蠻蛮衆众術术衛卫衝冲裏里補补裝装裡里製制複复褲裤褻亵襪袜襲袭見见規规視视親亲覺觉觀观觸触計计討讨訓训訕讪託托記记訝讶訪访設设許许訴诉診诊証证詐诈評评詠咏試试詩诗詭诡詰诘話话該该誅诛誇夸誌志認认誕诞誘诱語语誠诚誤误說说説说誰谁課课誹诽調调談谈請请諒谅論论諜谍諦谛諧谐諭谕諸诸謀谋謊谎謎谜謐谧謗谤講讲謝谢謹谨謾谩證证識识譜谱譨𫍦議议護护讀读變变讐雠讓让讚赞豐丰豔艳豬猪貓猫貞贞負负財财貢贡貧贫貨货販贩貪贪貫贯責责貯贮貰贳貴贵貶贬買买貸贷費费貼贴賀贺賃赁資资賊贼賑赈賓宾賛赞賜赐賞赏賢贤賣卖質质賭赌賴赖賺赚購购賽赛贄贽贅赘贈赠贔赑贖赎跡迹踐践蹟迹蹤踪躍跃軀躯車车軌轨軍军軒轩軟软較较載载輕轻輝辉輩辈輪轮輸输轉转轟轰辦办辭辞農农迴回這这連连週周進进遊游運运過过達达違违遙遥遠远適适遲迟遷迁選选遺遗還还邊边邏逻鄉乡鄰邻醜丑醫医醬酱釋释釣钓鈍钝鈴铃鉄铁鉢钵銀银銘铭銳锐銷销鋪铺鋭锐鋼钢錄录錠锭錢钱錯错録录鍊炼鍛锻鍵键鎌镰鎖锁鎮镇鏡镜鐘钟鐵铁鑑鉴鑰钥鑽钻長长門门閃闪閉闭開开閑闲閒闲間间閣阁閨闺閲阅闆板闇暗關关陰阴陸陆陽阳隊队階阶際际隣邻隨随險险隱隐隷隶隸隶隻只雋隽雖虽雙双雛雏雜杂雞鸡離离難难雲云電电霧雾靜静韓韩韻韵響响頂顶頃顷項项順顺須须預预頑顽頓顿領领頭头頸颈頻频頼赖題题額额顏颜顔颜願愿顛颠類类顧顾顫颤風风颯飒颱台飛飞飢饥飯饭飲饮飴饴飼饲飽饱飾饰養养餌饵餘余館馆饋馈饑饥馬马馳驰馴驯駐驻騎骑騙骗騰腾騷骚驗验驚惊髒脏體体髮发鬆松鬥斗鬱郁魚鱼鮑鲍鮮鲜鳥鸟鳩鸠鳳凤鳴鸣鴨鸭鶴鹤鷲鹫鹽盐麗丽麥麦麵面麼么黃黄點点齊齐齋斋齒齿齡龄龍龙龐庞龜龟｢“｣”';
+var T2S = null;
+function buildT2S(){
+  T2S = {};
+  for(var i = 0; i < T2S_PAIRS.length; i += 2) T2S[T2S_PAIRS.charAt(i)] = T2S_PAIRS.charAt(i + 1);
+}
+function simp(s){
+  if(!s) return '';
+  if(!T2S) buildT2S();
+  var out = '';
+  for(var i = 0; i < s.length; i++){
+    var c = s.charAt(i), m = T2S[c];
+    out += m || c;
+  }
+  return out;
+}
+
 /* ---------------- 数据 ---------------- */
 function load(){
   fetch(API, {credentials:'same-origin'})
     .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function(d){
       DB = normalize(d);
+      buildIndex();
       $('state').style.display = 'none';
       buildSide();
       buildSheet();
@@ -410,12 +430,7 @@ function refillCardLinks(){
 /* 把 [hostIdx, path, w] 还原成 /img 代理地址；已是字符串则原样返回 */
 function imgUrl(v){
   if(!v) return '';
-  if(typeof v === 'string'){
-    /* 源站未转存的条目给的是 pics.dmm.co.jp 这类原始 URL：
-       直连在国内网络不通、且带防盗链，必须同样走 /img 代理 */
-    if(/^https?:\/\//i.test(v)) return '/img?u=' + encodeURIComponent(v) + '&w=480';
-    return v;
-  }
+  if(typeof v === 'string') return v;
   var h = DB_HOSTS[v[0]] || '';
   return '/img?u=' + encodeURIComponent('https://' + h + v[1]) + '&w=' + v[2];
 }
@@ -426,21 +441,31 @@ function normalize(d){
   /* v3 索引格式：{v:3,u,h:[hosts],a:[actors],m:[makers],l:[urls],g:{genres},r:[[...]]} */
   if(d && d.v === 3 && d.r){
     DB_HOSTS = d.h || [];
-    var rows = d.r.map(function(x){
-      return [
-        x[0] || '', x[1] || '', x[2] || '', x[3], x[4] || [], x[5] || [],
-        imgUrl(x[6]), '',
-        x[7] || 0, x[8] || 0, (x[11] ? 0 : -1), (x[9] >= 0 && d.l[x[9]]) ? d.l[x[9]] : '',
-        x[10] || 0
-      ];
-    });
     var gkeys = Object.keys(d.g || {});
     var gnames = gkeys.map(function(k){
       var v = d.g[k];
       return (v && v.length) ? v[0] : '';
     });
+    /* 行里的类型是 'c5=18' 这类键：必须先映射成字典下标，
+       否则 stats()/apply() 用数组下标取值全部落空（类型筛选/标签全空）。 */
+    var gmap = {};
+    for(var gi = 0; gi < gkeys.length; gi++) gmap[gkeys[gi]] = gi;
+    var rows = d.r.map(function(x){
+      var gs = x[5] || [];
+      var gidx = [];
+      for(var gk = 0; gk < gs.length; gk++){
+        var at = gmap[gs[gk]];
+        if(at !== undefined) gidx.push(at);
+      }
+      return [
+        x[0] || '', x[1] || '', x[2] || '', x[3], x[4] || [], gidx,
+        imgUrl(x[6]), '',
+        x[7] || 0, x[8] || 0, (x[11] ? 0 : -1), (x[9] >= 0 && d.l[x[9]]) ? d.l[x[9]] : '',
+        x[10] || 0
+      ];
+    });
     return { rows:rows, t_actors:d.a || [], t_makers:d.m || [], t_genres:gnames,
-             t_genre_keys:gkeys, t_subs:['', '中文字幕'] };
+             t_genre_keys:gkeys, t_subs:['中文字幕', ''] };
   }
 
   /* 兼容旧格式：{items:[...], genres:{...}} */
@@ -615,6 +640,93 @@ function copyText(el, txt, tipEl){
   }
 }
 
+/* ---------------- 搜索索引（一次性构建） ----------------
+   hay   : 每行预先拼好、小写、转简体的检索串（番号/标题/日期/片商/演员/类型/字幕）
+   coden : 番号去掉分隔符后的紧凑形式，让 "ssis916" 命中 "SSIS-916"
+   sorted: 各排序键的升序下标数组，避免每次输入都对 1 万条重新排序 */
+function buildIndex(){
+  var rows = DB.rows, n = rows.length;
+  var hay = new Array(n), coden = new Array(n);
+  for(var i = 0; i < n; i++){
+    var r = rows[i];
+    var mk = r[3] >= 0 ? (DB.t_makers[r[3]] || '') : '';
+    var an = '';
+    var a = r[4] || [];
+    for(var k = 0; k < a.length; k++) an += (DB.t_actors[a[k]] || '') + ' ';
+    var gn = '';
+    var g = r[5] || [];
+    for(var q = 0; q < g.length; q++) gn += (DB.t_genres[g[q]] || '') + ' ';
+    hay[i] = simp(((r[0] || '') + ' ' + (r[1] || '') + ' ' + (r[2] || '') + ' ' + mk + ' ' + an + ' ' + gn +
+      (r[10] >= 0 ? ' 中文字幕 字幕' : '')).toLowerCase());
+    coden[i] = (r[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+  DB.hay = hay;
+  DB.coden = coden;
+
+  var all = [];
+  for(var t = 0; t < n; t++) all.push(t);
+  DB.sorted = {};
+  var keys = ['added', 'date', 'score', 'votes', 'code'];
+  for(var s = 0; s < keys.length; s++){
+    (function(key){
+      var arr = all.slice();
+      if(key === 'date' || key === 'code'){
+        var idx = key === 'date' ? 2 : 0;
+        arr.sort(function(x, y){
+          var A = rows[x][idx] || '', B = rows[y][idx] || '';
+          return A < B ? -1 : (A > B ? 1 : 0);
+        });
+      }else{
+        var col = key === 'score' ? 8 : (key === 'votes' ? 9 : 12);
+        arr.sort(function(x, y){ return (rows[x][col] || 0) - (rows[y][col] || 0); });
+      }
+      DB.sorted[key] = arr;
+    })(keys[s]);
+  }
+}
+
+/* ---------------- 查询解析 ---------------- */
+function tokenize(q){
+  q = simp(String(q == null ? '' : q).trim().toLowerCase());
+  if(!q) return [];
+  var parts = q.split(/[\s,，、;；]+/);
+  var out = [];
+  for(var i = 0; i < parts.length; i++) if(parts[i]) out.push(parts[i]);
+  return out;
+}
+
+/* 命中判定：每个词都必须命中（多词 AND）；番号支持无分隔符匹配 */
+function matchScore(i, tokens){
+  var hay = DB.hay[i], coden = DB.coden[i];
+  for(var k = 0; k < tokens.length; k++){
+    var t = tokens[k];
+    var tn = t.replace(/[^a-z0-9]/g, '');
+    if(hay.indexOf(t) >= 0) continue;
+    if(tn && coden.indexOf(tn) >= 0) continue;
+    return -1;
+  }
+  return 1;
+}
+
+/* 相关性：番号精确/前缀最高，标题前缀次之，其余（演员/片商/类型）垫底 */
+function relScore(i, tokens){
+  var r = DB.rows[i];
+  var coden = DB.coden[i];
+  var qn = '';
+  for(var k = 0; k < tokens.length; k++) qn += tokens[k].replace(/[^a-z0-9]/g, '');
+  if(qn){
+    if(coden === qn) return 100;
+    if(coden.indexOf(qn) === 0) return 90;
+    if(coden.indexOf(qn) > 0) return 75;
+  }
+  var t0 = tokens[0];
+  var title = simp((r[1] || '').toLowerCase());
+  if(title.indexOf(t0) === 0) return 60;
+  if(title.indexOf(t0) >= 0) return 50;
+  if((r[0] || '').toLowerCase().indexOf(t0) === 0) return 55;
+  return 20;
+}
+
 /* ---------------- 统计 ---------------- */
 function stats(){
   var years = {}, gcount = {}, acount = {}, mcount = {};
@@ -743,45 +855,51 @@ function syncSideState(){
 
 /* ---------------- 过滤 + 排序 ---------------- */
 function apply(){
-  var q = F.q.trim().toLowerCase();
-  var out = [], rows = DB.rows;
-  for(var i=0;i<rows.length;i++){
+  if(!DB) return;
+  var tokens = tokenize(F.q);
+  var hasQ = tokens.length > 0;
+  var rows = DB.rows;
+  var base = DB.sorted[F.sort] || DB.sorted.added;
+  var asc = (F.dir === 'asc');
+  var out = [], score = null;
+
+  for(var ii = 0; ii < base.length; ii++){
+    var i = asc ? base[ii] : base[base.length - 1 - ii];
     var r = rows[i];
-    if(F.year && (r[2]||'').slice(0,4) !== F.year) continue;
-    if(F.genre !== null && (r[5]||[]).indexOf(F.genre) < 0) continue;
+    if(F.year && (r[2] || '').slice(0, 4) !== F.year) continue;
+    if(F.genre !== null && (r[5] || []).indexOf(F.genre) < 0) continue;
     if(F.maker !== null && r[3] !== F.maker) continue;
-    if(F.actor !== null && (r[4]||[]).indexOf(F.actor) < 0) continue;
+    if(F.actor !== null && (r[4] || []).indexOf(F.actor) < 0) continue;
     if(F.sub && r[10] < 0) continue;
-    if(q){
-      var hay = (r[0] + ' ' + r[1] + ' ' + r[2] + ' ' +
-        (r[3]>=0 ? DB.t_makers[r[3]] : '') + ' ' +
-        (r[4]||[]).map(function(x){ return DB.t_actors[x] || ''; }).join(' ')).toLowerCase();
-      if(hay.indexOf(q) < 0) continue;
-    }
+    if(hasQ && matchScore(i, tokens) < 0) continue;
     out.push(i);
   }
 
-  var s = F.sort, dir = (F.dir === 'asc') ? 1 : -1;
-  out.sort(function(a,b){
-    var A = rows[a], B = rows[b], d = 0;
-    if(s === 'date') d = (A[2]||'').localeCompare(B[2]||'');
-    else if(s === 'score') d = (A[8]||0) - (B[8]||0);
-    else if(s === 'votes') d = (A[9]||0) - (B[9]||0);
-    else if(s === 'code') d = (A[0]||'').localeCompare(B[0]||'');
-    else d = (A[12]||0) - (B[12]||0);
-    if(d === 0) d = (A[12]||0) - (B[12]||0);
-    return d * dir;
-  });
+  if(hasQ && !F.userSort){
+    score = {};
+    for(var z = 0; z < out.length; z++) score[out[z]] = relScore(out[z], tokens);
+    out.sort(function(a, b){ return score[b] - score[a]; });
+  }
 
   VIEW = out;
   shown = 0;
   $('grid').innerHTML = '';
-  $('end').style.display = 'none';
   $('count').textContent = out.length.toLocaleString() + ' 部';
+  if(!out.length){
+    $('end').textContent = hasQ
+      ? '没有匹配的影片 · 试试减少关键词，或去掉番号里的短横线'
+      : '没有符合条件的影片';
+  } else {
+    $('end').textContent = '— 已到底 —';
+  }
   render();
+  if(!out.length) $('end').style.display = 'block';
 }
 
 /* ---------------- 渲染卡片 ---------------- */
+var CARDS = {};
+var CARD_COUNT = 0;
+
 function render(){
   var g = $('grid');
   var end = Math.min(shown + PAGE, VIEW.length);
@@ -793,6 +911,7 @@ function render(){
 }
 
 function card(i){
+  if(CARDS[i]) return CARDS[i];
   var r = DB.rows[i];
   var el = document.createElement('div');
   el.className = 'card';
@@ -810,16 +929,7 @@ function card(i){
     img.decoding = 'async';
     img.alt = r[0] || '';
     img.onload = function(){ img.classList.add('in'); if(ph.parentNode) ph.remove(); };
-    img.onerror = function(){
-      /* 上游 429/502 时再降一档宽度重试一次；两次都失败才保留番号占位 */
-      if(!img.dataset.retried && img.src.indexOf('/img?') === 0){
-        img.dataset.retried = '1';
-        img.src = img.src.replace(/&w=\d+$/, '&w=240');
-        return;
-      }
-      img.remove();
-      ph.classList.add('noimg');
-    };
+    img.onerror = function(){ img.remove(); };
     img.src = r[6];
     cov.appendChild(img);
   }
@@ -860,6 +970,10 @@ function card(i){
   lbox.className = 'card-links';
   el.appendChild(lbox);
   if(LNK){ fillCardLinks(lbox, i); }
+
+  if(CARD_COUNT > 2000){ CARDS = {}; CARD_COUNT = 0; }
+  CARDS[i] = el;
+  CARD_COUNT++;
   return el;
 }
 
@@ -1053,22 +1167,22 @@ var sIdx = -1;
 
 function buildSuggest(q){
   var box = $('suggest');
-  if(!q){ box.classList.remove('on'); box.innerHTML = ''; sIdx = -1; return; }
-  var ql = q.toLowerCase();
-  var hits = [], seen = {};
-  for(var i=0;i<DB.rows.length && hits.length < 8;i++){
-    var r = DB.rows[i];
-    var hay = (r[0] + ' ' + r[1]).toLowerCase();
-    if(hay.indexOf(ql) < 0) continue;
-    if(seen[r[0]]) continue;
-    seen[r[0]] = 1;
-    hits.push({ code:r[0], title:r[1] || r[0] });
+  if(!DB){ return; }
+  var tokens = tokenize(q);
+  if(!tokens.length){ box.classList.remove('on'); box.innerHTML = ''; sIdx = -1; return; }
+  var rows = DB.rows, cand = [];
+  for(var i = 0; i < rows.length; i++){
+    if(matchScore(i, tokens) < 0) continue;
+    cand.push([relScore(i, tokens), rows[i][12] || 0, i]);
   }
-  if(!hits.length){ box.classList.remove('on'); box.innerHTML = ''; return; }
-  box.innerHTML = hits.map(function(x, k){
+  cand.sort(function(a, b){ return b[0] - a[0] || b[1] - a[1]; });
+  var top = cand.slice(0, 8);
+  if(!top.length){ box.classList.remove('on'); box.innerHTML = ''; sIdx = -1; return; }
+  box.innerHTML = top.map(function(x, k){
+    var r = rows[x[2]];
     return '<li role="option" data-i="' + k + '" aria-selected="false">' +
-      '<span class="s-k">' + esc(x.code) + '</span>' +
-      '<span class="s-t">' + esc(x.title) + '</span></li>';
+      '<span class="s-k">' + esc(r[0]) + '</span>' +
+      '<span class="s-t">' + esc(r[1] || r[0]) + '</span></li>';
   }).join('');
   box.classList.add('on');
   sIdx = -1;
@@ -1076,11 +1190,19 @@ function buildSuggest(q){
 
 /* ---------------- 事件 ---------------- */
 var qt = null;
+function scheduleApply(){
+  clearTimeout(qt);
+  qt = setTimeout(function(){
+    if(!DB) return;
+    apply();
+    buildSuggest(F.q);
+  }, 120);
+}
 $('q').addEventListener('input', function(e){
   var v = e.target.value;
   $('kbdhint').style.display = v ? 'none' : 'grid';
-  clearTimeout(qt);
-  qt = setTimeout(function(){ F.q = v; apply(); buildSuggest(v); }, 160);
+  F.q = v;
+  scheduleApply();
 });
 $('q').addEventListener('keydown', function(e){
   var items = $('suggest').querySelectorAll('li');
@@ -1090,6 +1212,7 @@ $('q').addEventListener('keydown', function(e){
     e.preventDefault(); sIdx = Math.max(sIdx - 1, 0); markSuggest(items);
   }else if(e.key === 'Enter'){
     if(sIdx >= 0 && items[sIdx]){ pickSuggest(items[sIdx]); }
+    else { clearTimeout(qt); if(DB) apply(); }
     $('suggest').classList.remove('on');
   }else if(e.key === 'Escape'){ $('suggest').classList.remove('on'); }
 });
@@ -1102,11 +1225,12 @@ function markSuggest(items){
 
 function pickSuggest(el){
   var code = el.querySelector('.s-k').textContent;
+  clearTimeout(qt);
   $('q').value = code;
   F.q = code;
   $('kbdhint').style.display = 'none';
   $('suggest').classList.remove('on');
-  apply();
+  if(DB) apply();
 }
 
 $('suggest').addEventListener('click', function(e){
@@ -1127,6 +1251,7 @@ document.querySelector('.sort').addEventListener('click', function(e){
     });
   }else{
     F.sort = b.dataset.sort;
+    F.userSort = true;
     Array.prototype.forEach.call(document.querySelectorAll('.opt[data-sort]'), function(x){
       var on = x === b;
       x.classList.toggle('on', on);
@@ -1207,6 +1332,7 @@ function fallbackCopy(txt){
 
 load();
 })();
+
 </script>
 </body>
 </html>
