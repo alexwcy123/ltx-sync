@@ -87,6 +87,8 @@ def rebuild(x, code):
         name = ptn.replace('\x00', code) if code else ptn
         return 'ed2k://|file|%s|%d|%s|/' % (name, x[2], x[3].upper())
     if x[0] == 'm':
+        if x[3] >= len(trs):
+            return None
         parts = ['xt=' + x[1]]
         if x[2]:
             parts.append('dn=' + q2(x[2]))
