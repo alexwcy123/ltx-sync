@@ -46,7 +46,7 @@ jobs:
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: |
-          $r = Invoke-RestMethod -Uri "https://api.cloudflare.com/client/v4/accounts/$env:CF_ACCOUNT/tokens/verify" `
+          $r = Invoke-RestMethod -Uri "https://api.cloudflare.com/client/v4/user/tokens/verify" `
                 -Headers @{ Authorization = "Bearer $env:CF_API_TOKEN" } -TimeoutSec 60
           if (-not $r.success) { throw "令牌无效: $($r.errors | ConvertTo-Json -Compress)" }
           Write-Host "令牌有效，状态: $($r.result.status)"
