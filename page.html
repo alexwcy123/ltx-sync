@@ -646,9 +646,10 @@ function copyText(el, txt, tipEl){
    sorted: 各排序键的升序下标数组，避免每次输入都对 1 万条重新排序 */
 function buildIndex(){
   var rows = DB.rows, n = rows.length;
-  var hay = new Array(n), coden = new Array(n);
+  var hay = new Array(n), coden = new Array(n), tsimp = new Array(n);
   for(var i = 0; i < n; i++){
     var r = rows[i];
+    tsimp[i] = simp((r[1] || '').toLowerCase());
     var mk = r[3] >= 0 ? (DB.t_makers[r[3]] || '') : '';
     var an = '';
     var a = r[4] || [];
@@ -662,6 +663,7 @@ function buildIndex(){
   }
   DB.hay = hay;
   DB.coden = coden;
+  DB.tsimp = tsimp;
 
   var all = [];
   for(var t = 0; t < n; t++) all.push(t);
@@ -720,7 +722,7 @@ function relScore(i, tokens){
     if(coden.indexOf(qn) > 0) return 75;
   }
   var t0 = tokens[0];
-  var title = simp((r[1] || '').toLowerCase());
+  var title = DB.tsimp[i];
   if(title.indexOf(t0) === 0) return 60;
   if(title.indexOf(t0) >= 0) return 50;
   if((r[0] || '').toLowerCase().indexOf(t0) === 0) return 55;
