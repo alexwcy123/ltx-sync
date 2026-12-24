@@ -77,6 +77,10 @@ def enc_link(code, u):
             return None
         dn = (q.get('dn') or [''])[0]
         tr = tuple(q.get('tr') or [])
+        if not tr:
+            # 没有 tracker 的 magnet 不能走表压缩：put() 对空值返回 -1，
+            # 之后 rebuild() 会访问 trs[-1]，在 trs 为空时抛 IndexError。
+            return None
         return ['m', xt, dn, put(trs, tidx, tr)]
     return None
 
