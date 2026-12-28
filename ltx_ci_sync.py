@@ -598,6 +598,23 @@ def main():
 
         print('[4] 转换格式')
         payload = prepare(d)
+        # 源站 2026-12-28 改版把 link 藏进 /api/resources/claim（访客每日 60 条配额），
+        # 全量无法获取；从 KV 读历史链接备份按 code 回填，保证不丢已抓到的链接。
+        if args.cf_token:
+            try:
+                bu = ('https://api.cloudflare.com/client/v4/accounts/%s/storage/kv/namespaces/%s/values/links_backup'
+                      % (ACCOUNT, NS))
+                br = urllib.request.Request(bu, headers={'Authorization': 'Bearer ' + args.cf_token})
+                with urllib.request.urlopen(br, timeout=120) as resp:
+                    hist = json.loads(resp.read().decode('utf-8'))
+                filled = 0
+                for it in payload['items']:
+                    if not it['links'] and hist.get(it['code']):
+                        it['links'] = [hist[it['code']]]
+                        filled += 1
+                print('    历史链接回填 %d 条（备份库 %d 条）' % (filled, len(hist)))
+            except Exception as e:
+                print('    历史链接回填跳过: %s' % str(e)[:120])
         print('    %d 条，avatars=%d，genres=%d' % (
             len(payload['items']), len(payload['avatars']), len(payload['genres'])))
         if args.prepared_out:
