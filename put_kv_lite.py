@@ -23,8 +23,10 @@ PAIRS = [
     ('items_idx.json', 'items_idx'),
     ('items_med.json', 'items_med'),
     ('items_links.json', 'items_lnk'),
-    ('links_backup.json', 'links_backup'),
 ]
+# links_backup.json 已持久保存在 KV，不需要每次上传；仅当本地存在时同步
+if os.path.exists('links_backup.json'):
+    PAIRS.append(('links_backup.json', 'links_backup'))
 
 
 def put_bytes(data, key):
