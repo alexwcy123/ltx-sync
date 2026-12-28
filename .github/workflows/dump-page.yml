@@ -1,0 +1,25 @@
+name: LTX Page Dump
+on:
+  workflow_dispatch:
+
+jobs:
+  dump:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CF_ACCOUNT: a8be8af0c3adf60e25b8fe97afaa1bc4
+      CF_NS: 26d878f924654895a3ea41f01038a980
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 抓取源站页面 HTML
+        run: python ltx_ci_sync.py --grab-only --page-out src_page.html --out source_items.json
+      - name: 上传 HTML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: src-page
+          path: src_page.html
+          if-no-files-found: ignore
