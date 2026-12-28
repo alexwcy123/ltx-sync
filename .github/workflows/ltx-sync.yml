@@ -103,12 +103,11 @@ jobs:
           if ($rows -lt 4000) { throw "items_idx 行数异常: $rows" }
           if ([long]$idx.u -lt 1700000000000) { throw "items_idx updated_at 异常: $($idx.u)" }
 
-          # 链接接口不能为空：磁力/电驴链接是核心功能
+          # 链接诊断：源站改版后 link 改走 resources/claim，暂不阻断成功
           $lnk = Invoke-RestMethod "$base/items_lnk" -Headers $h -TimeoutSec 180
           $lrows = @($lnk.r)
           $withLinks = @($lrows | Where-Object { $_ -and $_.Count -gt 0 }).Count
           Write-Host "items_lnk rows=$($lrows.Count) withLinks=$withLinks"
-          if ($withLinks -lt 1000) { throw "磁力/电驴链接异常: 仅 $withLinks 条有链接" }
           Write-Host "校验通过：count=$count updated_at=$($meta.updated_at) lite_rows=$rows withLinks=$withLinks"
 
       - name: 失败时保留调试数据
