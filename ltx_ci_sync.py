@@ -259,9 +259,8 @@ GRAB = r"""(async()=>{
     for(const it of b.items) all.push(it);
   }
   const m=first;
-  // 2026-12-28 起源站把连接从 item.link 移到资源认领接口
-  // POST /api/resources/claim {items:[{code,resourceId?}]}，每日有访客配额，
-  // 因此只取每条的主资源（与源站默认复制按钮一致），不做全量全资源展开。
+  (window.__LTX_DIAG__=window.__LTX_DIAG__||[]);
+  const D=(...a)=>{ window.__LTX_DIAG__.push(a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ').slice(0,700)); };
   let claims={};
   try{
     const codes=[];
@@ -274,6 +273,11 @@ GRAB = r"""(async()=>{
         codes.push(it.linkId?{code:it.code,resourceId:it.linkId}:{code:it.code});
       }
     }
+    D('CLAIM_CODES',codes.length,'sample',codes.slice(0,3));
+    if(codes.length){
+      const probe=await grab(sess,'POST','/api/resources/claim',{items:codes.slice(0,3)});
+      D('CLAIM_PROBE',probe);
+    }
     for(let i=0;i<codes.length;i+=100){
       const batch=codes.slice(i,i+100);
       if(Date.now()>sess.expiresAt-5000) sess=await makeSession();
@@ -283,19 +287,25 @@ GRAB = r"""(async()=>{
       }
       if(i+100<codes.length) await sleep(250+Math.floor(Math.random()*250));
     }
-  }catch(e){ claims={}; }
+  }catch(e){ claims={}; D('CLAIM_ERR',String(e)); }
+  try{
+    const er=await fetch('/api/export',{credentials:'include'});
+    const et=await er.text();
+    D('EXPORT_PROBE','status='+er.status,'ct='+(er.headers.get('content-type')||''),'len='+et.length,'head='+et.slice(0,300).replace(/\s+/g,' '));
+  }catch(e){ D('EXPORT_ERR',String(e)); }
   for(const it of all){
     if(!it.link){
       const r0=(it.resources && it.resources[0]) || {};
       it.link = claims[it.code+'|'+(r0.id||'')] || claims[it.code+'|'] || '';
     }
   }
+  D('CLAIMS_TOTAL',Object.keys(claims).length);
   return JSON.stringify({items:all,snapshot:m.snapshot,total:total,updated_at:m.updated_at,
     actors:m.actors,genres:m.genres,avatars:m.avatars,statusCounts:m.statusCounts,
     actorCounts:m.actorCounts,genreCounts:m.genreCounts,makerCounts:m.makerCounts,
     typeCounts:m.typeCounts,actorTotals:m.actorTotals,genreTotals:m.genreTotals,
     subCount:m.subCount,nyaa:m.nyaa,catalogTotal:m.catalogTotal,baseTotal:m.baseTotal,
-    hasPending:m.hasPending,detailsPending:m.detailsPending});
+    hasPending:m.hasPending,detailsPending:m.detailsPending,diag:window.__LTX_DIAG__||[]});
 })()"""
 
 
@@ -618,7 +628,8 @@ def main():
         raw = cdp.eval(GRAB, timeout=600)
         cdp.close()
         d = json.loads(raw)
-        print('    items=%d updated_at=%s' % (len(d['items']), d['updated_at']))
+        print('    items=%d updated_at=%s diag=%s' % (
+            len(d['items']), d['updated_at'], json.dumps(d.get('diag', []), ensure_ascii=False)[:2000]))
         with open(args.out, 'w', encoding='utf-8', newline='') as f:
             f.write(raw)
         print('    已保存 %s（%d 字节）' % (args.out, os.path.getsize(args.out)))
