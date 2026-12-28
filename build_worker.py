@@ -57,10 +57,19 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname;
 
-    if (p === '/' || p === '/index.html' || p === '/robots.txt') {
+    if (p === '/' || p === '/index.html' || p === '/robots.txt' || p === '/links_backup.json') {
       if (p === '/robots.txt') {
         return new Response('User-agent: *\nDisallow: /\n', {
           headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' },
+        });
+      }
+      if (p === '/links_backup.json') {
+        const raw = await env.STORE.get('links_backup');
+        if (!raw) return new Response('{}', {
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        });
+        return new Response(raw, {
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=86400' },
         });
       }
       return new Response(PAGE, { headers: HTML_HEADERS });
