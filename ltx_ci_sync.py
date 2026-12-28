@@ -259,26 +259,12 @@ GRAB = r"""(async()=>{
     for(const it of b.items) all.push(it);
   }
   const m=first;
-  // 2026-12-28 起源站把 link 藏进 /api/resources/claim（访客每天仅 60 条配额），
-  // 无法全量获取。把仓库内 links_backup.json 的历史链接按 code 回填到无 link 条目。
-  let hist={};
-  try{
-    const hr=await fetch('https://1103e.100cf.de5.net/links_backup.json',{credentials:'omit'});
-    if(hr.ok) hist=await hr.json();
-  }catch(e){}
-  let histN=0;
-  for(const it of all){
-    if(!it.link && hist[it.code]){
-      it.link=hist[it.code];
-      histN++;
-    }
-  }
   return JSON.stringify({items:all,snapshot:m.snapshot,total:total,updated_at:m.updated_at,
     actors:m.actors,genres:m.genres,avatars:m.avatars,statusCounts:m.statusCounts,
     actorCounts:m.actorCounts,genreCounts:m.genreCounts,makerCounts:m.makerCounts,
     typeCounts:m.typeCounts,actorTotals:m.actorTotals,genreTotals:m.genreTotals,
     subCount:m.subCount,nyaa:m.nyaa,catalogTotal:m.catalogTotal,baseTotal:m.baseTotal,
-    hasPending:m.hasPending,detailsPending:m.detailsPending,hist_links:histN});
+    hasPending:m.hasPending,detailsPending:m.detailsPending});
 })()"""
 
 
@@ -601,7 +587,7 @@ def main():
         raw = cdp.eval(GRAB, timeout=600)
         cdp.close()
         d = json.loads(raw)
-        print('    items=%d updated_at=%s hist_links=%d' % (len(d['items']), d['updated_at'], d.get('hist_links', 0)))
+        print('    items=%d updated_at=%s' % (len(d['items']), d['updated_at']))
         with open(args.out, 'w', encoding='utf-8', newline='') as f:
             f.write(raw)
         print('    已保存 %s（%d 字节）' % (args.out, os.path.getsize(args.out)))
