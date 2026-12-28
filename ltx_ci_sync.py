@@ -563,6 +563,15 @@ def main():
             with open(args.page_out, 'w', encoding='utf-8', newline='') as f:
                 f.write(html)
             print('    已保存页面 HTML %s（%d 字符）' % (args.page_out, len(html)))
+            assets = sorted(set(_re.findall(r'/assets/[A-Za-z0-9_\-.]+\.js', html)))
+            print('    发现 %d 个 JS 资源: %s' % (len(assets), ', '.join(assets[:8])))
+            for k, a in enumerate(assets[:12]):
+                js = cdp.eval("(async()=>{var r=await fetch(%s);return r.ok?await r.text():'ERR '+r.status;})()" % json.dumps(a),
+                              timeout=120)
+                fn = args.page_out + '.asset%d.js' % k
+                with open(fn, 'w', encoding='utf-8', newline='') as f:
+                    f.write(js)
+                print('    %s -> %s (%d 字符)' % (a, fn, len(js)))
             seen = set()
             for kw in ('/api/', 'linkId', 'resources', 'hasLink'):
                 for m in list(_re.finditer(_re.escape(kw), html))[:8]:
