@@ -23,6 +23,7 @@ PAIRS = [
     ('items_idx.json', 'items_idx'),
     ('items_med.json', 'items_med'),
     ('items_links.json', 'items_lnk'),
+    ('links_backup.json', 'links_backup'),
 ]
 
 
