@@ -230,11 +230,14 @@ GRAB = r"""(async()=>{
     const key=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:unb64u(sj.salt),info:js(sj.sid)},hk,{name:'AES-GCM',length:256},false,['decrypt']);
     return {sid:sj.sid,key,expiresAt:sj.expiresAt};
   }
-  async function grab(sess,method,path){
+  async function grab(sess,method,path,bodyObj){
     const rid=b64u(crypto.getRandomValues(new Uint8Array(16)));
     const headers=new Headers();
     headers.set('X-LTX-Session',sess.sid);headers.set('X-LTX-Request',rid);
-    const resp=await fetchRetry(path,{credentials:'include',headers},'grab '+path);
+    if(bodyObj!==undefined) headers.set('Content-Type','application/json');
+    const init={credentials:'include',headers,method};
+    if(bodyObj!==undefined) init.body=JSON.stringify(bodyObj);
+    const resp=await fetchRetry(path,init,'grab '+path);
     const ct=(resp.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
     if(ct!=='application/vnd.ltx.encrypted+json') throw new Error('ct='+ct+' status='+resp.status);
     const ej=await resp.json();
@@ -256,6 +259,37 @@ GRAB = r"""(async()=>{
     for(const it of b.items) all.push(it);
   }
   const m=first;
+  // 2026-12-28 起源站把连接从 item.link 移到资源认领接口
+  // POST /api/resources/claim {items:[{code,resourceId?}]}，每日有访客配额，
+  // 因此只取每条的主资源（与源站默认复制按钮一致），不做全量全资源展开。
+  let claims={};
+  try{
+    const codes=[];
+    for(const it of all){
+      if(it.link) continue;
+      if(it.resources && it.resources.length){
+        const r0=it.resources[0];
+        if(r0 && r0.id) codes.push({code:it.code,resourceId:r0.id});
+      } else if(it.hasLink || it.linkId){
+        codes.push(it.linkId?{code:it.code,resourceId:it.linkId}:{code:it.code});
+      }
+    }
+    for(let i=0;i<codes.length;i+=100){
+      const batch=codes.slice(i,i+100);
+      if(Date.now()>sess.expiresAt-5000) sess=await makeSession();
+      const cr=await grab(sess,'POST','/api/resources/claim',{items:batch});
+      for(const r of (cr.results||[])){
+        if(r && r.code && r.link) claims[r.code+'|'+(r.resourceId||'')]=r.link;
+      }
+      if(i+100<codes.length) await sleep(250+Math.floor(Math.random()*250));
+    }
+  }catch(e){ claims={}; }
+  for(const it of all){
+    if(!it.link){
+      const r0=(it.resources && it.resources[0]) || {};
+      it.link = claims[it.code+'|'+(r0.id||'')] || claims[it.code+'|'] || '';
+    }
+  }
   return JSON.stringify({items:all,snapshot:m.snapshot,total:total,updated_at:m.updated_at,
     actors:m.actors,genres:m.genres,avatars:m.avatars,statusCounts:m.statusCounts,
     actorCounts:m.actorCounts,genreCounts:m.genreCounts,makerCounts:m.makerCounts,
