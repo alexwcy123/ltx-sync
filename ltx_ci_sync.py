@@ -419,10 +419,37 @@ def wrap_img(u, w):
     return u
 
 
+def extract_links(it):
+    """从源站条目中提取所有磁力/电驴链接。
+
+    2026-12-28 起源站 /api/items 的顶层 link 字段变为空，链接改放在
+    resources / links 等嵌套字段中；此处统一收集并去重，兼容旧结构。
+    """
+    cands = []
+    def add(v):
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith(('magnet:', 'ed2k://')) and v not in cands:
+                cands.append(v)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                add(x)
+        elif isinstance(v, dict):
+            for k in ('link', 'url', 'magnet', 'ed2k', 'href', 'uri'):
+                if k in v:
+                    add(v[k])
+            add(v.get('links'))
+            add(v.get('resources'))
+    for k in ('link', 'links', 'magnet', 'ed2k', 'download', 'resources', 'torrents'):
+        if k in it:
+            add(it[k])
+    return cands
+
+
 def prepare(src):
     out = []
     for it in src['items']:
-        lk = it.get('link') or ''
+        lks = extract_links(it)
         out.append({
             'code': it.get('code', ''),
             'title': it.get('title', ''),
@@ -434,7 +461,7 @@ def prepare(src):
             'url': it.get('url', ''),
             'score': it.get('score', 0),
             'votes': it.get('votes', 0),
-            'links': [lk] if lk else [],
+            'links': lks,
             'pending_links': [],
             'pending': bool(it.get('linkPending')),
             'shot': wrap_img(it.get('shot', ''), 1200),
