@@ -541,6 +541,7 @@ def main():
     ap.add_argument('--cdp-port', type=int, default=0)
     ap.add_argument('--out', default='source_items.json')
     ap.add_argument('--prepared-out', default='', help='把转换后的 prepared 数据落成 JSON，供 lite 索引构建使用')
+    ap.add_argument('--page-out', default='', help='诊断用：把源站页面 HTML 写到文件')
     ap.add_argument('--port', type=int, default=9333)
     ap.add_argument('--keep-browser', action='store_true')
     args = ap.parse_args()
@@ -555,6 +556,20 @@ def main():
         cdp = CDP(args.port, 'ltxlib.dpdns.org')
         if not wait_turnstile(cdp):
             raise SystemExit('Turnstile 未通过，无法抓取')
+
+        if args.page_out:
+            import re as _re
+            html = cdp.eval("document.documentElement.outerHTML", timeout=120)
+            with open(args.page_out, 'w', encoding='utf-8', newline='') as f:
+                f.write(html)
+            print('    已保存页面 HTML %s（%d 字符）' % (args.page_out, len(html)))
+            seen = set()
+            for kw in ('/api/', 'linkId', 'resources', 'hasLink'):
+                for m in list(_re.finditer(_re.escape(kw), html))[:8]:
+                    frag = html[max(0, m.start() - 90):m.start() + 170].replace('\n', ' ')
+                    if frag[:60] not in seen:
+                        seen.add(frag[:60])
+                        print('    [%s] %s' % (kw, frag[:260]))
 
         print('[3] 抓取源站数据')
         raw = cdp.eval(GRAB, timeout=600)
